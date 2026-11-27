@@ -33,9 +33,14 @@ Caddyfile.gpu-host
 .env.gpu-host
 vibedocs/
 server/tests/integration/logs/
+<<<<<<< Updated upstream
 node_modules
 node_modules
 
 greyhaven-design-system/
 .claude/
+=======
+greyhaven-design-system/
+.mcp.json
+>>>>>>> Stashed changes
 AGENTS.md
