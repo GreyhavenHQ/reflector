@@ -1,12 +1,12 @@
 # Reflector UI (v2)
 
-Vite + React 19 + TypeScript SPA, served at `/v2` behind Caddy. Lives alongside the existing Next.js app in `../www` while the migration is in progress.
+Vite + React 19 + TypeScript SPA. Lives alongside the existing Next.js app in `../www` while the migration is in progress: under `/v2` on the same hostname in the self-hosted stack, or at the root of its own hostname (see [Deployment](#deployment)).
 
 ## Stack
 
 - **Vite** + **React 19** + **TypeScript**
 - **Tailwind v4** with Greyhaven design tokens (`src/styles/greyhaven.css`)
-- **React Router v7**, routes mounted under `/v2/*`
+- **React Router v7**, routes mounted under the base path the container is started with (`src/lib/basePath.ts`)
 - **TanStack Query** + **openapi-fetch** with types generated from the backend OpenAPI spec
 - **nuqs** for URL-backed page/search state on `/browse`
 - **react-oidc-context** (OIDC Authorization Code + PKCE) for the JWT auth backend
@@ -22,7 +22,7 @@ pnpm install
 cp .env.example .env
 # Edit VITE_OIDC_AUTHORITY / VITE_OIDC_CLIENT_ID if your backend runs in JWT mode.
 
-pnpm dev          # http://localhost:3001/v2/
+pnpm dev          # http://localhost:3001/v2/ (VITE_BASE_PATH changes the path)
 pnpm build        # production bundle in dist/
 pnpm typecheck    # tsc --noEmit
 pnpm openapi      # regenerate src/api/schema.d.ts from the running backend
@@ -34,13 +34,22 @@ pnpm openapi      # regenerate src/api/schema.d.ts from the running backend
 
 The SPA auto-detects the backend's auth backend:
 
-- **JWT (OIDC/SSO via Authentik):** set `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID`. The app does the Authorization Code + PKCE flow; Authentik hosts the login page. Register a **Public** OAuth client whose redirect URI is `https://<your-domain>/v2/auth/callback`. No client secret is baked into the bundle.
+- **JWT (OIDC/SSO via Authentik):** set `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID`. The app does the Authorization Code + PKCE flow; Authentik hosts the login page. Register a **Public** OAuth client with the redirect URIs `<app address>/auth/callback`, `<app address>/auth/silent-renew` and `<app address>/`, where the app address includes the base path (for example `https://app.example.com/v2`, or just `https://ui.example.com` on its own hostname). No client secret is baked into the bundle.
 - **Password:** leave the OIDC env vars blank. The app shows an in-page email/password form that posts to `/v1/auth/login` and stores the returned JWT in `sessionStorage`.
 - **None:** when the backend runs with `AUTH_BACKEND=none`, `GET /v1/config` reports it and the SPA opens every page without a login. Requests are anonymous, so features that need a user (API keys, room ownership) are not meaningful in this mode.
 
-## Deployment (selfhosted)
+## Deployment
 
-`docker-compose.selfhosted.yml` defines a `ui` service that builds this directory and serves the static bundle from nginx on port 80. Caddy routes `/v2/*` to `ui:80` and leaves the root path on the existing `web` service.
+The image is the same everywhere; two variables read when the container starts say where it lives. Neither needs a rebuild.
+
+| Variable | Meaning |
+|---|---|
+| `UI_BASE_PATH` | Path the app is served under. `/` (default) when it has a hostname to itself; `/v2/` when it shares one with the old frontend. Links the app builds (rooms, shared transcripts, login redirects) follow it. |
+| `REFLECTOR_API_URL` | Backend origin, e.g. `https://api.example.com`. The container forwards `/v1` there. Leave unset when a proxy in front already routes `/v1` to the backend. |
+
+**Self-hosted stack.** `docker-compose.selfhosted.yml` defines a `ui` service with `UI_BASE_PATH=/v2/`. Caddy routes `/v2/*` to `ui:80`, `/v1/*` to the backend, and leaves the root path on the existing `web` service.
+
+**On its own hostname.** `docker-compose.ui.yml` runs only this app, at `/`, with `REFLECTOR_API_URL` pointing at an existing backend. Room links are then `https://<ui host>/<room>`. For calendar sync to recognise those links, add the address to `UI_EXTRA_BASE_URLS` on the backend.
 
 Pass OIDC config as build args (Vite inlines `VITE_*` at build time):
 

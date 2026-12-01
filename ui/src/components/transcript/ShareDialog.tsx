@@ -10,6 +10,7 @@ import { apiClient } from '@/api/client'
 import { I } from '@/components/icons'
 import { Button } from '@/components/ui/primitives'
 import { Combobox } from '@/components/ui/Combobox'
+import { appUrl } from '@/lib/basePath'
 import { cn } from '@/lib/utils'
 import type { components } from '@/api/schema'
 
@@ -42,7 +43,7 @@ export function ShareDialog(props: Props) {
   const fallbackUrl =
     typeof window !== 'undefined'
       ? mode === 'public'
-        ? `${window.location.origin}/v2/shared/${props.transcript.id}`
+        ? appUrl(`shared/${props.transcript.id}`)
         : `${window.location.origin}${window.location.pathname}`
       : ''
   return (
@@ -122,7 +123,7 @@ function ShareDialogInner({
   const url =
     typeof window !== 'undefined'
       ? mode === 'public'
-        ? `${window.location.origin}/v2/shared/${transcript.id}`
+        ? appUrl(`shared/${transcript.id}`)
         : `${window.location.origin}${window.location.pathname}`
       : ''
   const zulipEnabled = (config as { zulip_enabled?: boolean } | undefined)?.zulip_enabled

@@ -49,7 +49,7 @@ Output: EventData objects with structured calendar information:
 import hashlib
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
-from typing import TypedDict
+from typing import Sequence, TypedDict
 
 import httpx
 import pytz
@@ -69,6 +69,21 @@ logger = structlog.get_logger()
 
 EVENT_WINDOW_DELTA_START = timedelta(hours=-1)
 EVENT_WINDOW_DELTA_END = timedelta(hours=24)
+
+
+def extra_room_urls(room_name: str) -> list[str]:
+    """Links to a room under the other addresses the frontend is served at.
+
+    `UI_BASE_URL` is the address the backend writes in its own links. When a
+    second frontend runs on another domain, people paste that one's room links
+    into calendar events; `UI_EXTRA_BASE_URLS` lists those addresses.
+    """
+    bases = (settings.UI_EXTRA_BASE_URLS or "").split(",")
+    return [
+        f"{base.strip().rstrip('/')}/{room_name}"
+        for base in bases
+        if base.strip().rstrip("/")
+    ]
 
 
 class SyncStatus(str, Enum):
@@ -133,7 +148,11 @@ class ICSFetchService:
         return Calendar.from_ical(ics_content)
 
     def extract_room_events(
-        self, calendar: Calendar, room_name: str, room_url: str
+        self,
+        calendar: Calendar,
+        room_name: str,
+        room_url: str,
+        extra_room_urls: Sequence[str] = (),
     ) -> tuple[list[EventData], int]:
         events = []
         total_events = 0
@@ -155,12 +174,20 @@ class ICSFetchService:
                 total_events += 1
 
                 # Check if event matches this room
-                if self._event_matches_room(component, room_name, room_url):
+                if self._event_matches_room(
+                    component, room_name, room_url, extra_room_urls
+                ):
                     events.append(event_data)
 
         return events, total_events
 
-    def _event_matches_room(self, event: Event, room_name: str, room_url: str) -> bool:
+    def _event_matches_room(
+        self,
+        event: Event,
+        room_name: str,
+        room_url: str,
+        extra_room_urls: Sequence[str] = (),
+    ) -> bool:
         location = str(event.get("LOCATION", ""))
         description = str(event.get("DESCRIPTION", ""))
 
@@ -168,6 +195,7 @@ class ICSFetchService:
         # XXX leaved here as a patterns, to later be extended with tinyurl or such too
         patterns = [
             room_url,
+            *extra_room_urls,
         ]
 
         # Check location and description for patterns
@@ -332,7 +360,7 @@ class ICSSyncService:
             # Extract matching events
             room_url = f"{settings.UI_BASE_URL}/{room.name}"
             events, total_events = self.fetch_service.extract_room_events(
-                calendar, room.name, room_url
+                calendar, room.name, room_url, extra_room_urls(room.name)
             )
             sync_result = await self._sync_events_to_database(room, events)
 

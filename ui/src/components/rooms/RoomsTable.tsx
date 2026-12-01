@@ -6,6 +6,7 @@ import type { components } from '@/api/schema'
 import { I } from '@/components/icons'
 import { Button, RowMenuTrigger, StatusDot } from '@/components/ui/primitives'
 import { extractDetail, messageFor } from '@/lib/apiErrors'
+import { appUrl } from '@/lib/basePath'
 
 type Room = components['schemas']['RoomDetails']
 
@@ -28,9 +29,8 @@ function platformLabel(p: Room['platform']) {
 }
 
 function roomUrl(room: Room) {
-  // Keep the shareable link pointing at the SPA basename so external
-  // guests land on our React page, not the legacy `www` handler.
-  return `${window.location.origin}/v2/${room.name}`
+  // The room page of this app, wherever it is served from.
+  return appUrl(room.name)
 }
 
 function openRoom(room: Room) {

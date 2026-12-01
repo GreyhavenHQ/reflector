@@ -1,14 +1,15 @@
 import type { AuthProviderProps } from 'react-oidc-context'
 import { WebStorageStateStore } from 'oidc-client-ts'
+import { BASE_PATH, appUrl } from '@/lib/basePath'
 import { env, oidcEnabled } from '@/lib/env'
 
 export { oidcEnabled }
 
 export function buildOidcConfig(): AuthProviderProps | null {
   if (!oidcEnabled) return null
-  const redirectUri = `${window.location.origin}/v2/auth/callback`
-  const silentRedirectUri = `${window.location.origin}/v2/auth/silent-renew`
-  const postLogoutRedirectUri = `${window.location.origin}/v2/`
+  const redirectUri = appUrl('auth/callback')
+  const silentRedirectUri = appUrl('auth/silent-renew')
+  const postLogoutRedirectUri = appUrl()
   return {
     authority: env.oidcAuthority,
     client_id: env.oidcClientId,
@@ -21,7 +22,7 @@ export function buildOidcConfig(): AuthProviderProps | null {
     automaticSilentRenew: true,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     onSigninCallback: () => {
-      window.history.replaceState({}, document.title, '/v2/')
+      window.history.replaceState({}, document.title, BASE_PATH)
     },
   }
 }

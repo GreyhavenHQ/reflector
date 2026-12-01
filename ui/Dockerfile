@@ -15,12 +15,21 @@ ENV VITE_OIDC_AUTHORITY=$VITE_OIDC_AUTHORITY \
     VITE_OIDC_CLIENT_ID=$VITE_OIDC_CLIENT_ID \
     VITE_OIDC_SCOPE=$VITE_OIDC_SCOPE
 
+# The path the app is served under is only known when the container starts
+# (UI_BASE_PATH), so the build uses a placeholder that docker/35-base-path.sh
+# replaces. Keep the two in sync.
+ENV VITE_BASE_PATH=/__REFLECTOR_UI_BASE_PATH__/
+
 RUN pnpm build
 
 FROM nginx:alpine
-COPY --from=builder /app/dist /usr/share/nginx/html/v2
+COPY --from=builder /app/dist /opt/reflector-ui
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-# Optional /v1 proxy to the backend, written at start from REFLECTOR_API_URL.
-COPY docker/40-api-proxy.sh /docker-entrypoint.d/40-api-proxy.sh
-RUN chmod +x /docker-entrypoint.d/40-api-proxy.sh && touch /etc/nginx/api-proxy.inc
+# At start: put the app at UI_BASE_PATH, and forward /v1 to REFLECTOR_API_URL
+# when that is set.
+COPY docker/35-base-path.sh docker/40-api-proxy.sh /docker-entrypoint.d/
+RUN chmod +x /docker-entrypoint.d/35-base-path.sh /docker-entrypoint.d/40-api-proxy.sh \
+    && touch /etc/nginx/api-proxy.inc /etc/nginx/app-locations.inc
+# "/" when the app has a hostname to itself, "/v2/" next to the old frontend.
+ENV UI_BASE_PATH=/
 EXPOSE 80

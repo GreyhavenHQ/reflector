@@ -19,11 +19,23 @@
 #   VITE_OIDC_SCOPE       Optional, defaults to "openid profile email"
 #   Leave both unset when the backend uses AUTH_BACKEND=password or none.
 #
-# The app is served under /v2/ ("/" redirects there). Redirect URIs to register
-# with the identity provider, for a UI at https://ui.example.com:
-#   https://ui.example.com/v2/auth/callback
-#   https://ui.example.com/v2/auth/silent-renew
-#   https://ui.example.com/v2/            (post-logout)
+# Optional:
+#   UI_BASE_PATH          Path the app is served under. Defaults to "/": the app
+#                         has the hostname to itself, and room links look like
+#                         https://ui.example.com/<room>. Only set it (e.g. /v2/)
+#                         when something else is served at "/" on the same
+#                         hostname. Read at start, no rebuild needed.
+#
+# Redirect URIs to register with the identity provider, for a UI at
+# https://ui.example.com with the default base path:
+#   https://ui.example.com/auth/callback
+#   https://ui.example.com/auth/silent-renew
+#   https://ui.example.com/               (post-logout)
+#
+# Calendar sync: the backend only recognises room links that start with its
+# own UI_BASE_URL (the old frontend). To have links copied from this UI matched
+# as well, add this UI's address on the backend:
+#   UI_EXTRA_BASE_URLS=https://ui.example.com
 #
 # When the old frontend keeps its own (confidential) client, give this UI a
 # second, public client that uses the same signing key and subject mode, and
@@ -46,12 +58,13 @@ services:
     restart: unless-stopped
     environment:
       REFLECTOR_API_URL: ${REFLECTOR_API_URL:?Set REFLECTOR_API_URL to the backend origin, e.g. https://api.example.com}
+      UI_BASE_PATH: ${UI_BASE_PATH:-/}
     expose:
       - "80"
     # ports:
     #   - "${UI_PORT:-3001}:80"
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/v2/"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -9,6 +9,7 @@ from reflector.db.rooms import rooms_controller
 from reflector.services.ics_sync import (
     ICSFetchService,
     ICSSyncService,
+    extra_room_urls,
     ics_sync_service,
 )
 from reflector.settings import settings
@@ -49,6 +50,102 @@ async def test_ics_fetch_service_event_matching():
 
     event["location"] = f"Room: {room_name}"
     assert service._event_matches_room(event, room_name, room_url) is False
+
+
+def test_extra_room_urls_from_setting(monkeypatch):
+    monkeypatch.setattr(settings, "UI_EXTRA_BASE_URLS", None)
+    assert extra_room_urls("team") == []
+
+    monkeypatch.setattr(settings, "UI_EXTRA_BASE_URLS", " , ")
+    assert extra_room_urls("team") == []
+
+    monkeypatch.setattr(
+        settings,
+        "UI_EXTRA_BASE_URLS",
+        "https://new.example.com/, https://old.example.com/v2",
+    )
+    assert extra_room_urls("team") == [
+        "https://new.example.com/team",
+        "https://old.example.com/v2/team",
+    ]
+
+
+def test_event_matching_accepts_links_under_extra_addresses():
+    service = ICSFetchService()
+    room_url = "https://old.example.com/team"
+    extra = ["https://new.example.com/team"]
+
+    event = Event()
+    event.add("uid", "extra-1")
+    event.add("location", "https://new.example.com/team")
+
+    # Unknown address unless it is listed.
+    assert service._event_matches_room(event, "team", room_url) is False
+    assert service._event_matches_room(event, "team", room_url, extra) is True
+
+    # The main address keeps matching when extras are given.
+    event["location"] = room_url
+    assert service._event_matches_room(event, "team", room_url, extra) is True
+
+    # Another room on the extra address is still not this room.
+    event["location"] = "https://new.example.com/other"
+    assert service._event_matches_room(event, "team", room_url, extra) is False
+
+
+@pytest.mark.asyncio
+async def test_sync_picks_up_event_with_a_link_from_an_extra_address(monkeypatch):
+    room = await rooms_controller.add(
+        name="extra-domain-room",
+        user_id="test-user",
+        zulip_auto_post=False,
+        zulip_stream="",
+        zulip_topic="",
+        is_locked=False,
+        room_mode="normal",
+        recording_type="cloud",
+        recording_trigger="automatic-2nd-participant",
+        is_shared=False,
+        ics_url="https://calendar.example.com/extra.ics",
+        ics_enabled=True,
+    )
+
+    cal = Calendar()
+    event = Event()
+    event.add("uid", "extra-domain-event")
+    event.add("summary", "Booked from the new UI")
+    event.add("location", f"https://new-ui.example.com/{room.name}")
+    now = datetime.now(timezone.utc)
+    event.add("dtstart", now + timedelta(hours=1))
+    event.add("dtend", now + timedelta(hours=2))
+    cal.add_component(event)
+    ics_content = cal.to_ical().decode("utf-8")
+
+    sync_service = ICSSyncService()
+    with patch.object(
+        sync_service.fetch_service, "fetch_ics", new_callable=AsyncMock
+    ) as mock_fetch:
+        mock_fetch.return_value = ics_content
+
+        # Not listed: the link belongs to an address the backend does not know.
+        monkeypatch.setattr(settings, "UI_EXTRA_BASE_URLS", None)
+        result = await sync_service.sync_room_calendar(room)
+        assert result["status"] == "success"
+        assert result["events_found"] == 0
+
+        monkeypatch.setattr(
+            settings, "UI_EXTRA_BASE_URLS", "https://new-ui.example.com"
+        )
+        room = await rooms_controller.get_by_id(room.id)
+        await rooms_controller.update(
+            room, {"ics_last_sync": datetime.now(timezone.utc) - timedelta(minutes=10)}
+        )
+        result = await sync_service.sync_room_calendar(room)
+        assert result["status"] == "success"
+        assert result["events_found"] == 1
+        assert result["events_created"] == 1
+
+    events = await calendar_events_controller.get_by_room(room.id)
+    assert [e.ics_uid for e in events] == ["extra-domain-event"]
 
 
 @pytest.mark.asyncio

@@ -25,6 +25,10 @@ class Settings(BaseSettings):
 
     # CORS
     UI_BASE_URL: str = "http://localhost:3000"
+    # Other addresses the frontend is reachable at, comma-separated (for example
+    # a second frontend on its own domain). Room links under them are matched
+    # in calendar events too. Links the backend writes keep using UI_BASE_URL.
+    UI_EXTRA_BASE_URLS: str | None = None
     CORS_ORIGIN: str = "*"
     CORS_ALLOW_CREDENTIALS: bool = False
 

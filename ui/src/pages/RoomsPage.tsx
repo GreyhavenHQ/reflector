@@ -11,6 +11,7 @@ import { RoomFormDialog, type RoomFormPayload } from '@/components/rooms/RoomFor
 import { DeleteRoomDialog } from '@/components/rooms/DeleteRoomDialog'
 import { apiClient } from '@/api/client'
 import { extractDetail, messageFor } from '@/lib/apiErrors'
+import { appUrl } from '@/lib/basePath'
 import type { components } from '@/api/schema'
 import type { RoomsFilter } from '@/lib/types'
 
@@ -152,7 +153,7 @@ export function RoomsPage() {
   }
 
   const handleCopy = (r: Room) => {
-    navigator.clipboard.writeText(`${window.location.origin}/${r.name}`).then(
+    navigator.clipboard.writeText(appUrl(r.name)).then(
       () => {
         setCopiedId(r.id)
         setTimeout(

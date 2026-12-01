@@ -141,6 +141,10 @@ services:
         VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email}
     image: monadicalsas/reflector-ui:latest
     restart: unless-stopped
+    environment:
+      # This stack serves the old frontend at / on the same hostname, so the
+      # new one lives under /v2. On its own hostname it would be "/".
+      UI_BASE_PATH: /v2/
     ports:
       - "${BIND_HOST:-127.0.0.1}:3001:80"
     depends_on:

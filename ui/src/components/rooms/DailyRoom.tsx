@@ -9,6 +9,7 @@ import { apiClient } from '@/api/client'
 import { useAuth } from '@/auth/AuthContext'
 import { useRoomJoinMeeting, type Meeting, type RoomDetails } from '@/hooks/useRoomMeetings'
 import { useMeetingConsent } from '@/hooks/useMeetingConsent'
+import { appUrl } from '@/lib/basePath'
 import { ConsentPrompt } from './RecordingConsent'
 import { RoomError, RoomLoading } from './roomChrome'
 
@@ -31,10 +32,7 @@ const RAW_TRACKS_NAMESPACE = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
 const CONSENT_BUTTON_ID = 'recording-consent'
 const RECORDING_INDICATOR_ID = 'recording-indicator'
 // Daily loads the icon from inside its iframe, so it needs an absolute URL.
-const RECORDING_ICON_URL = new URL(
-  `${import.meta.env.BASE_URL}recording-icon.svg`,
-  window.location.origin,
-).href
+const RECORDING_ICON_URL = appUrl('recording-icon.svg')
 
 /**
  * Daily room using Daily's prebuilt-iframe SDK. On `joined-meeting`, we

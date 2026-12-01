@@ -16,6 +16,7 @@ import { RoomPage } from '@/pages/RoomPage'
 import { LoggedOutPage } from '@/pages/LoggedOut'
 import { LoginForm } from '@/pages/LoginForm'
 import { AuthCallbackPage } from '@/pages/AuthCallback'
+import { ROUTER_BASENAME } from '@/lib/basePath'
 
 function TranscriptRedirect() {
   const { id } = useParams()
@@ -37,6 +38,10 @@ const RESERVED_ROOM_SLUGS = new Set([
   'transcript',
   'shared',
   'settings',
+  // Not pages: the API and the bundle's files live at these paths when the
+  // app is served from the root of its own domain.
+  'v1',
+  'assets',
 ])
 
 function RoomOrReserved() {
@@ -50,7 +55,7 @@ function RoomOrReserved() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/v2">
+      <BrowserRouter basename={ROUTER_BASENAME}>
         <NuqsAdapter>
           <AuthProvider>
             <Routes>
