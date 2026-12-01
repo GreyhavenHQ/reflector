@@ -20,9 +20,14 @@ export function getPasswordToken() {
   return localStorage.getItem(PASSWORD_TOKEN_KEY)
 }
 
+/** The token requests are signed with, whichever login mode is active. */
+export function getAccessToken(): string | null {
+  return oidcAccessTokenGetter?.() ?? getPasswordToken()
+}
+
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
-    const token = oidcAccessTokenGetter?.() ?? getPasswordToken()
+    const token = getAccessToken()
     if (token) request.headers.set('Authorization', `Bearer ${token}`)
     return request
   },

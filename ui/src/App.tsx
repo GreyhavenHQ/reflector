@@ -17,6 +17,7 @@ import { LoggedOutPage } from '@/pages/LoggedOut'
 import { LoginForm } from '@/pages/LoginForm'
 import { AuthCallbackPage } from '@/pages/AuthCallback'
 import { ROUTER_BASENAME } from '@/lib/basePath'
+import { useUserEvents } from '@/hooks/useUserEvents'
 
 function TranscriptRedirect() {
   const { id } = useParams()
@@ -52,12 +53,19 @@ function RoomOrReserved() {
   return <RoomPage />
 }
 
+// Lives under AuthProvider so it knows when someone is signed in.
+function UserEventsListener() {
+  useUserEvents()
+  return null
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter basename={ROUTER_BASENAME}>
         <NuqsAdapter>
           <AuthProvider>
+            <UserEventsListener />
             <Routes>
               <Route path="/login" element={<LoginForm />} />
               <Route path="/welcome" element={<LoggedOutPage />} />

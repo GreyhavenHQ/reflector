@@ -172,8 +172,10 @@ export function useTranscripts({
       }
     },
     placeholderData: (prev) => prev,
-    // Rows that are still being worked on change without any user action:
-    // poll while one is visible so it settles without a reload.
+    // Rows that are still being worked on change without any user action.
+    // The user's own transcripts are refreshed by pushed events (see
+    // useUserEvents); this poll also covers other people's transcripts in
+    // shared rooms, and a dropped connection.
     refetchInterval: (query) =>
       query.state.data?.items.some(
         (t) => t.status === 'processing' || t.status === 'uploading',
