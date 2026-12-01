@@ -40,7 +40,7 @@ export function LanguagePair({
             </option>
           ))}
         </select>
-        <div className="rf-hint">Detected from the audio if set to Auto.</div>
+        <div className="rf-hint">The language spoken in the recording.</div>
       </div>
 
       {horizontal && (

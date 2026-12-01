@@ -17,7 +17,7 @@ export function HomePage() {
   const [filter, setFilter] = useState<SidebarFilter>({ kind: 'all', value: null })
   const [collapsed, setCollapsed] = useState(false)
   const [title, setTitle] = useState('')
-  const [sourceLang, setSourceLang] = useState('auto')
+  const [sourceLang, setSourceLang] = useState('en')
   const [targetLang, setTargetLang] = useState('')
   const [roomId, setRoomId] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -36,7 +36,7 @@ export function HomePage() {
       const { data, response } = await apiClient.POST('/v1/transcripts', {
         body: {
           name: title || null,
-          source_language: sourceLang === 'auto' ? null : sourceLang,
+          source_language: sourceLang,
           target_language: targetLang || null,
           room_id: roomId || null,
         } as never,

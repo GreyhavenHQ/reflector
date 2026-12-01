@@ -33,9 +33,11 @@ from reflector.db.search import (
     search_query_adapter,
 )
 from reflector.db.transcripts import (
+    SortOrder,
     SourceKind,
     TranscriptParticipant,
     TranscriptScope,
+    TranscriptSortField,
     TranscriptStatus,
     TranscriptTopic,
     transcripts_controller,
@@ -204,9 +206,10 @@ GetTranscript = Annotated[
 
 class CreateTranscript(BaseModel):
     name: str
-    # None signals auto-detect — pipeline omits the `language` param so
-    # the transcription backend (Whisper / Parakeet) detects the source.
-    source_language: str | None = Field(None)
+    # Left out, it is English, as it always was. An explicit null asks for
+    # auto-detect: the pipeline then omits the `language` param so the
+    # transcription backend (Whisper / Parakeet) detects the source.
+    source_language: str | None = Field("en")
     target_language: str = Field("en")
     source_kind: SourceKind | None = None
     # Optional room to file the transcript under. Must be one the caller can
@@ -289,19 +292,29 @@ async def transcripts_list(
     room_id: str | None = None,
     search_term: str | None = None,
     change_seq_from: int | None = None,
-    sort_by: Literal["created_at", "change_seq"] | None = None,
+    sort_by: TranscriptSortField | None = None,
     scope: TranscriptScope = "all",
+    from_datetime: SearchFromDatetimeParam = None,
+    to_datetime: SearchToDatetimeParam = None,
+    sort_order: SortOrder | None = None,
 ):
     user_id = user["sub"] if user else None
     _check_scope(scope, user_id)
 
-    # Default behavior preserved: sort_by=None → "-created_at"
-    if sort_by == "change_seq":
-        order_by = "change_seq"  # ASC (ascending for checkpoint-based polling)
-    elif sort_by == "created_at":
-        order_by = "-created_at"  # DESC (newest first, same as current default)
+    if from_datetime and to_datetime and from_datetime > to_datetime:
+        raise HTTPException(
+            status_code=400, detail="'from' must be less than or equal to 'to'"
+        )
+
+    # Without sort_order each field keeps the direction it always had:
+    # created_at (also the default field) newest first, change_seq ascending
+    # for checkpoint-based polling. duration defaults to longest first.
+    sort_field = sort_by or "created_at"
+    if sort_order is None:
+        descending = sort_field != "change_seq"
     else:
-        order_by = "-created_at"  # default, backward compatible
+        descending = sort_order == "desc"
+    order_by = f"-{sort_field}" if descending else sort_field
 
     return await apaginate(
         get_database(),
@@ -313,6 +326,8 @@ async def transcripts_list(
             search_term=search_term,
             order_by=order_by,
             change_seq_from=change_seq_from,
+            from_datetime=from_datetime,
+            to_datetime=to_datetime,
             return_query=True,
         ),
     )
@@ -329,11 +344,17 @@ async def transcripts_search(
     to_datetime: SearchToDatetimeParam = None,
     include_deleted: bool = False,
     scope: TranscriptScope = "all",
+    sort_by: Literal["created_at", "duration"] | None = None,
+    sort_order: SortOrder | None = None,
     user: Annotated[
         Optional[auth.UserInfo], Depends(auth.current_user_optional_if_public_mode)
     ] = None,
 ):
-    """Full-text search across transcript titles and content."""
+    """Full-text search across transcript titles and content.
+
+    Results are ordered by relevance (or by deletion date in the trash) unless
+    `sort_by` or `sort_order` is given.
+    """
     user_id = user["sub"] if user else None
 
     _check_scope(scope, user_id)
@@ -366,6 +387,8 @@ async def transcripts_search(
         to_datetime=to_datetime,
         include_deleted=include_deleted,
         scope=scope,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
 
     results, total = await search_controller.search_transcripts(search_params)

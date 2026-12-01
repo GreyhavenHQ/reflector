@@ -64,12 +64,12 @@ export const LANG_LABELS: Record<string, string> = {
   es: 'ES',
 }
 
-// Backend's CreateTranscript.source_language is `str | None`. Sending
-// `null` means "auto-detect" — the file pipeline omits the language
-// param so Whisper/Parakeet detects from audio. The UI exposes this as
-// the "Auto" entry; on submit, code 'auto' is mapped to null.
+// No "auto-detect" entry on purpose. The backend accepts a null
+// source_language for it, but the Modal and self-hosted transcription
+// services fall back to English when no language is sent, and none of them
+// reports what it detected, so the transcript would be left without a
+// language. Offer it again once the services return the detected language.
 export const REFLECTOR_LANGS = [
-  { code: 'auto', name: 'Auto-detect', flag: '🌐' },
   { code: 'en', name: 'English', flag: '🇬🇧' },
   { code: 'es', name: 'Spanish', flag: '🇪🇸' },
   { code: 'fr', name: 'French', flag: '🇫🇷' },

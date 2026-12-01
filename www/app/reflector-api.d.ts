@@ -359,6 +359,9 @@ export interface paths {
     /**
      * Transcripts Search
      * @description Full-text search across transcript titles and content.
+     *
+     *     Results are ordered by relevance (or by deletion date in the trash) unless
+     *     `sort_by` or `sort_order` is given.
      */
     get: operations["v1_transcripts_search"];
     put?: never;
@@ -1195,8 +1198,11 @@ export interface components {
     CreateTranscript: {
       /** Name */
       name: string;
-      /** Source Language */
-      source_language?: string | null;
+      /**
+       * Source Language
+       * @default en
+       */
+      source_language: string | null;
       /**
        * Target Language
        * @default en
@@ -3433,8 +3439,13 @@ export interface operations {
         room_id?: string | null;
         search_term?: string | null;
         change_seq_from?: number | null;
-        sort_by?: ("created_at" | "change_seq") | null;
+        sort_by?: ("created_at" | "change_seq" | "duration") | null;
         scope?: "all" | "owned_or_shared" | "attended";
+        /** @description Filter transcripts created on or after this datetime (ISO 8601 with timezone) */
+        from?: string | null;
+        /** @description Filter transcripts created on or before this datetime (ISO 8601 with timezone) */
+        to?: string | null;
+        sort_order?: ("asc" | "desc") | null;
         /** @description Page number */
         page?: number;
         /** @description Page size */
@@ -3516,6 +3527,8 @@ export interface operations {
         to?: string | null;
         include_deleted?: boolean;
         scope?: "all" | "owned_or_shared" | "attended";
+        sort_by?: ("created_at" | "duration") | null;
+        sort_order?: ("asc" | "desc") | null;
       };
       header?: never;
       path?: never;

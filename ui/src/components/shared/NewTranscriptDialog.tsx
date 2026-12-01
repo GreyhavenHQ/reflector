@@ -15,7 +15,7 @@ type Props = {
 export function NewTranscriptDialog({ onClose }: Props) {
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
-  const [sourceLang, setSourceLang] = useState('auto')
+  const [sourceLang, setSourceLang] = useState('en')
   const [targetLang, setTargetLang] = useState('')
   // '' = not filed under any room.
   const [roomId, setRoomId] = useState('')
@@ -34,12 +34,9 @@ export function NewTranscriptDialog({ onClose }: Props) {
   const createAndGo = async (kind: 'live' | 'file') => {
     setSubmitting(true)
     try {
-      // Backend accepts source_language: str | None — null is the
-      // auto-detect signal. Target falls back to source (or "en" when
-      // source is auto) so the translator has a concrete target.
-      const sourcePayload = sourceLang === 'auto' ? null : sourceLang
-      const targetPayload =
-        targetLang || (sourceLang === 'auto' ? 'en' : sourceLang)
+      // No translation chosen: the target is the spoken language.
+      const sourcePayload = sourceLang
+      const targetPayload = targetLang || sourceLang
       const { data, response, error } = await apiClient.POST('/v1/transcripts', {
         body: {
           name: title.trim() || 'Untitled',
@@ -124,7 +121,7 @@ export function NewTranscriptDialog({ onClose }: Props) {
                 </option>
               ))}
             </select>
-            <div className="rf-hint">Detected from the audio if set to Auto.</div>
+            <div className="rf-hint">The language spoken in the recording.</div>
           </div>
 
           <div>
@@ -138,7 +135,7 @@ export function NewTranscriptDialog({ onClose }: Props) {
               onChange={(e) => setTargetLang(e.target.value)}
             >
               <option value="">— None (same as spoken) —</option>
-              {REFLECTOR_LANGS.filter((l) => l.code !== 'auto').map((l) => (
+              {REFLECTOR_LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
                   {l.flag} {l.name}
                 </option>

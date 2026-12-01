@@ -6,7 +6,11 @@ import pytest
 from reflector.db.meetings import meetings_controller
 from reflector.db.recordings import Recording, recordings_controller
 from reflector.db.rooms import rooms_controller
-from reflector.db.transcripts import SourceKind, transcripts_controller
+from reflector.db.transcripts import (
+    SourceKind,
+    transcript_order_by,
+    transcripts_controller,
+)
 
 
 @pytest.mark.asyncio
@@ -184,6 +188,261 @@ async def test_transcripts_list_authenticated(authenticated_client, client):
     names = [t["name"] for t in response.json()["items"]]
     assert "testxx1" in names
     assert "testxx2" in names
+
+
+async def _transcript_created_at(name: str, created_at: datetime):
+    transcript = await transcripts_controller.add(
+        name, source_kind=SourceKind.FILE, user_id="randomuserid"
+    )
+    await transcripts_controller.update(transcript, {"created_at": created_at})
+    return transcript
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_date_range(authenticated_client, client):
+    now = datetime.now(timezone.utc)
+    await _transcript_created_at("range-today", now - timedelta(hours=1))
+    await _transcript_created_at("range-3-days", now - timedelta(days=3))
+    await _transcript_created_at("range-10-days", now - timedelta(days=10))
+    await _transcript_created_at("range-30-days", now - timedelta(days=30))
+
+    def names(response):
+        return {t["name"] for t in response.json()["items"]} & {
+            "range-today",
+            "range-3-days",
+            "range-10-days",
+            "range-30-days",
+        }
+
+    # No range: unchanged behaviour.
+    response = await client.get("/transcripts")
+    assert response.status_code == 200
+    assert len(names(response)) == 4
+
+    since = (now - timedelta(days=7)).isoformat()
+    response = await client.get("/transcripts", params={"from": since})
+    assert response.status_code == 200
+    assert names(response) == {"range-today", "range-3-days"}
+
+    until = (now - timedelta(days=7)).isoformat()
+    response = await client.get("/transcripts", params={"to": until})
+    assert response.status_code == 200
+    assert names(response) == {"range-10-days", "range-30-days"}
+
+    response = await client.get(
+        "/transcripts",
+        params={
+            "from": (now - timedelta(days=15)).isoformat(),
+            "to": (now - timedelta(days=2)).isoformat(),
+        },
+    )
+    assert response.status_code == 200
+    assert names(response) == {"range-3-days", "range-10-days"}
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_date_range_total_and_pages(
+    authenticated_client, client
+):
+    """The total and the pages count the whole range, not one page of it."""
+    now = datetime.now(timezone.utc)
+    for i in range(5):
+        await _transcript_created_at(f"paged-recent-{i}", now - timedelta(hours=i + 1))
+    for i in range(5):
+        await _transcript_created_at(f"paged-old-{i}", now - timedelta(days=20 + i))
+
+    since = (now - timedelta(days=7)).isoformat()
+    seen = []
+    for page in (1, 2, 3):
+        response = await client.get(
+            "/transcripts", params={"from": since, "page": page, "size": 2}
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 5
+        seen += [t["name"] for t in body["items"]]
+
+    assert sorted(seen) == [f"paged-recent-{i}" for i in range(5)]
+    # Newest first across pages.
+    assert seen == [f"paged-recent-{i}" for i in range(5)]
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_date_range_rejects_bad_input(
+    authenticated_client, client
+):
+    now = datetime.now(timezone.utc)
+    response = await client.get(
+        "/transcripts",
+        params={
+            "from": now.isoformat(),
+            "to": (now - timedelta(days=1)).isoformat(),
+        },
+    )
+    assert response.status_code == 400
+
+    # A date without a timezone is ambiguous.
+    response = await client.get("/transcripts", params={"from": "2026-01-01T00:00:00"})
+    assert response.status_code == 422
+
+
+async def _sortable_transcripts():
+    """Five transcripts whose age and length do not line up; one was never
+    processed, so its duration is still 0."""
+    now = datetime.now(timezone.utc)
+    rows = [
+        ("sort-a", 1, 300_000),
+        ("sort-b", 2, 900_000),
+        ("sort-c", 3, None),
+        ("sort-d", 4, 600_000),
+        ("sort-e", 5, 100_000),
+    ]
+    for name, days_old, duration in rows:
+        transcript = await _transcript_created_at(name, now - timedelta(days=days_old))
+        if duration is not None:
+            await transcripts_controller.update(transcript, {"duration": duration})
+
+
+async def _sorted_names(client, path, params, *, pages=3, size_key="size"):
+    """Walk the pages and return the sort-* names in the order they came."""
+    names = []
+    for page in range(1, pages + 1):
+        if size_key == "size":
+            paging = {"page": page, "size": 2}
+        else:
+            paging = {"limit": 2, "offset": (page - 1) * 2}
+        response = await client.get(path, params={**params, **paging})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        rows = body["items"] if "items" in body else body["results"]
+        names += [r.get("name") or r.get("title") for r in rows]
+    return names
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_sorting_covers_all_pages(authenticated_client, client):
+    await _sortable_transcripts()
+
+    async def order(**params):
+        return await _sorted_names(client, "/transcripts", params)
+
+    # Defaults are what they always were: newest first.
+    assert await order() == ["sort-a", "sort-b", "sort-c", "sort-d", "sort-e"]
+    assert await order(sort_by="created_at") == [
+        "sort-a",
+        "sort-b",
+        "sort-c",
+        "sort-d",
+        "sort-e",
+    ]
+
+    # Oldest first, across pages and not within each page.
+    assert await order(sort_by="created_at", sort_order="asc") == [
+        "sort-e",
+        "sort-d",
+        "sort-c",
+        "sort-b",
+        "sort-a",
+    ]
+
+    # Longest first; the unprocessed one comes last.
+    assert await order(sort_by="duration") == [
+        "sort-b",
+        "sort-d",
+        "sort-a",
+        "sort-e",
+        "sort-c",
+    ]
+    assert await order(sort_by="duration", sort_order="asc") == [
+        "sort-c",
+        "sort-e",
+        "sort-a",
+        "sort-d",
+        "sort-b",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_sort_defaults_are_unchanged(
+    authenticated_client, client
+):
+    """Each field keeps its historical direction when no order is given.
+
+    Checkpoint polling relies on `sort_by=change_seq` being ascending.
+    """
+    expected = [
+        ({}, "-created_at"),
+        ({"sort_by": "created_at"}, "-created_at"),
+        ({"sort_by": "change_seq"}, "change_seq"),
+        ({"sort_by": "change_seq", "sort_order": "desc"}, "-change_seq"),
+        ({"sort_by": "duration"}, "-duration"),
+        ({"sort_order": "asc"}, "created_at"),
+    ]
+    for params, order_by in expected:
+        with patch.object(
+            transcripts_controller, "get_all", wraps=transcripts_controller.get_all
+        ) as get_all:
+            response = await client.get("/transcripts", params=params)
+        assert response.status_code == 200, (params, response.text)
+        assert get_all.call_args.kwargs["order_by"] == order_by, params
+
+
+def test_transcript_order_by_sql():
+    def sql(field, descending):
+        return [str(clause) for clause in transcript_order_by(field, descending)]
+
+    # Exactly the ORDER BY these fields always produced.
+    assert sql("created_at", True) == ["transcript.created_at DESC"]
+    assert sql("change_seq", False) == ["transcript.change_seq"]
+    # New: duration, with a stable order for equal or missing values.
+    assert sql("duration", True) == [
+        "transcript.duration DESC NULLS LAST",
+        "transcript.created_at DESC",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_transcripts_list_rejects_unknown_sort(authenticated_client, client):
+    response = await client.get("/transcripts", params={"sort_by": "title"})
+    assert response.status_code == 422
+    response = await client.get("/transcripts", params={"sort_order": "sideways"})
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_transcripts_search_sorting_covers_all_pages(
+    authenticated_client, client
+):
+    await _sortable_transcripts()
+    for name in ("sort-a", "sort-b", "sort-c", "sort-d", "sort-e"):
+        # Search rows carry the title, not the name.
+        rows = await transcripts_controller.get_all(user_id="randomuserid")
+        transcript = next(t for t in rows if t.name == name)
+        await transcripts_controller.update(
+            await transcripts_controller.get_by_id(transcript.id), {"title": name}
+        )
+
+    async def order(**params):
+        return await _sorted_names(
+            client, "/transcripts/search", {"q": "", **params}, size_key="limit"
+        )
+
+    # No sort given: unchanged (newest first when there is no text query).
+    assert await order() == ["sort-a", "sort-b", "sort-c", "sort-d", "sort-e"]
+    assert await order(sort_order="asc") == [
+        "sort-e",
+        "sort-d",
+        "sort-c",
+        "sort-b",
+        "sort-a",
+    ]
+    assert await order(sort_by="duration") == [
+        "sort-b",
+        "sort-d",
+        "sort-a",
+        "sort-e",
+        "sort-c",
+    ]
 
 
 @pytest.mark.asyncio

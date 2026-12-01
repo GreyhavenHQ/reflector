@@ -403,6 +403,24 @@ def transcript_visibility_clause(user_id: str | None, scope: TranscriptScope):
     return or_(owned_or_shared, attended)
 
 
+TranscriptSortField = Literal["created_at", "change_seq", "duration"]
+SortOrder = Literal["asc", "desc"]
+
+
+def transcript_order_by(field: TranscriptSortField, descending: bool) -> list:
+    """ORDER BY clauses for a transcript listing.
+
+    Sorting by duration breaks ties by newest first, so rows with the same
+    duration (unprocessed transcripts all have 0) do not shuffle between pages.
+    The other fields are ordered exactly as they always were.
+    """
+    column = getattr(transcripts.c, field)
+    if field == "duration":
+        primary = column.desc() if descending else column.asc()
+        return [primary.nulls_last(), transcripts.c.created_at.desc()]
+    return [column.desc() if descending else column]
+
+
 class TranscriptController:
     async def get_all(
         self,
@@ -415,6 +433,8 @@ class TranscriptController:
         room_id: str | None = None,
         search_term: str | None = None,
         change_seq_from: int | None = None,
+        from_datetime: datetime | None = None,
+        to_datetime: datetime | None = None,
         return_query: bool = False,
         exclude_columns: list[str] = [
             "topics",
@@ -435,6 +455,8 @@ class TranscriptController:
         - `room_id`: filter transcripts by room ID
         - `search_term`: filter transcripts by search term
         - `change_seq_from`: filter transcripts with change_seq > this value
+        - `from_datetime` / `to_datetime`: keep transcripts created in this range
+          (both ends included)
         """
 
         query = transcripts.select().join(
@@ -459,6 +481,12 @@ class TranscriptController:
         if change_seq_from is not None:
             query = query.where(transcripts.c.change_seq > change_seq_from)
 
+        if from_datetime is not None:
+            query = query.where(transcripts.c.created_at >= from_datetime)
+
+        if to_datetime is not None:
+            query = query.where(transcripts.c.created_at <= to_datetime)
+
         # Exclude heavy JSON columns from list queries
         transcript_columns = [
             col for col in transcripts.c if col.name not in exclude_columns
@@ -481,11 +509,9 @@ class TranscriptController:
         )
 
         if order_by is not None:
-            if order_by.startswith("-"):
-                field = getattr(transcripts.c, order_by[1:]).desc()
-            else:
-                field = getattr(transcripts.c, order_by)
-            query = query.order_by(field)
+            query = query.order_by(
+                *transcript_order_by(order_by.lstrip("-"), order_by.startswith("-"))
+            )
 
         if filter_empty:
             query = query.filter(transcripts.c.status != "idle")

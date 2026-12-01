@@ -20,7 +20,8 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 3001,
       proxy: {
-        '/v1': { target: apiTarget, changeOrigin: true },
+        // ws: the transcript and user event sockets live under /v1 too.
+        '/v1': { target: apiTarget, changeOrigin: true, ws: true },
       },
     },
   }

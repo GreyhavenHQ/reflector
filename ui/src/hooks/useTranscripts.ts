@@ -91,18 +91,35 @@ type UseTranscriptsArgs = {
   sourceKind?: 'live' | 'file' | 'room'
   roomId?: string | null
   includeDeleted?: boolean
-  /** Keep only transcripts whose created_at is within this many days. */
+  /** Keep only transcripts created in the last this-many days. */
   sinceDays?: number | null
   sort?: TranscriptSort
 }
 
-function sortItems(items: TranscriptRowData[], sort: TranscriptSort): TranscriptRowData[] {
-  const out = [...items]
-  if (sort === 'oldest') out.sort((a, b) => a.date.localeCompare(b.date))
-  else if (sort === 'longest') out.sort((a, b) => b.duration - a.duration)
-  else out.sort((a, b) => b.date.localeCompare(a.date))
-  return out
+/**
+ * Start of the local day `days` days ago.
+ *
+ * Rounded to the day on purpose: the value is part of the query key, and a
+ * cutoff taken from the current millisecond would be a new key on every
+ * render, which refetches the list without end.
+ */
+function startOfDayDaysAgo(days: number): string {
+  const cutoff = new Date()
+  cutoff.setHours(0, 0, 0, 0)
+  cutoff.setDate(cutoff.getDate() - days)
+  return cutoff.toISOString()
 }
+
+// The server sorts, so the order holds across pages. Sorting the rows of one
+// page here would only reorder that page.
+const SORT_PARAMS = {
+  newest: { sort_by: 'created_at', sort_order: 'desc' },
+  oldest: { sort_by: 'created_at', sort_order: 'asc' },
+  longest: { sort_by: 'duration', sort_order: 'desc' },
+} as const satisfies Record<
+  TranscriptSort,
+  Pick<ListParams & SearchParams, 'sort_by' | 'sort_order'>
+>
 
 export function useTranscripts({
   query,
@@ -115,10 +132,7 @@ export function useTranscripts({
   sort = 'newest',
 }: UseTranscriptsArgs) {
   const q = query.trim()
-  const sinceIso =
-    sinceDays && sinceDays > 0
-      ? new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000).toISOString()
-      : null
+  const sinceIso = sinceDays && sinceDays > 0 ? startOfDayDaysAgo(sinceDays) : null
 
   const useSearchEndpoint = q.length > 0 || !!includeDeleted
 
@@ -133,6 +147,7 @@ export function useTranscripts({
           q,
           limit: pageSize,
           offset: (page - 1) * pageSize,
+          ...SORT_PARAMS[sort],
         }
         if (sourceKind) params.source_kind = sourceKind
         if (roomId) params.room_id = roomId
@@ -145,30 +160,30 @@ export function useTranscripts({
           throw Object.assign(new Error('Search failed'), { status: response.status })
         }
         return {
-          items: sortItems(data.results.map(normalizeSearchResult), sort),
+          items: data.results.map(normalizeSearchResult),
           total: data.total,
         }
       }
       const params: ListParams = {
         page,
         size: pageSize,
-        sort_by: 'created_at',
+        ...SORT_PARAMS[sort],
       }
       if (sourceKind) params.source_kind = sourceKind
       if (roomId) params.room_id = roomId
+      // The server applies the date range, so the total and the pages cover
+      // the whole range and not only the rows of this page.
+      if (sinceIso) params.from = sinceIso
       const { data, response } = await apiClient.GET('/v1/transcripts', {
         params: { query: params },
       })
       if (!response.ok || !data) {
         throw Object.assign(new Error('List failed'), { status: response.status })
       }
-      const allItems = data.items.map(normalizeListItem)
-      const filtered = sinceIso
-        ? allItems.filter((t) => t.date >= sinceIso)
-        : allItems
+      const items = data.items.map(normalizeListItem)
       return {
-        items: sortItems(filtered, sort),
-        total: sinceIso ? filtered.length : (data.total ?? allItems.length),
+        items,
+        total: data.total ?? items.length,
       }
     },
     placeholderData: (prev) => prev,
