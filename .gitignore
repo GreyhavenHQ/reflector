@@ -33,3 +33,9 @@ Caddyfile.gpu-host
 .env.gpu-host
 vibedocs/
 server/tests/integration/logs/
+node_modules
+
+greyhaven-design-system/
+.claude/
+.mcp.json
+AGENTS.md

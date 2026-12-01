@@ -33,9 +33,11 @@ from reflector.db.search import (
     search_query_adapter,
 )
 from reflector.db.transcripts import (
+    SortOrder,
     SourceKind,
     TranscriptParticipant,
     TranscriptScope,
+    TranscriptSortField,
     TranscriptStatus,
     TranscriptTopic,
     transcripts_controller,
@@ -117,6 +119,7 @@ class GetTranscriptMinimal(BaseModel):
     change_seq: int | None = None
     has_cloud_video: bool = False
     cloud_video_duration: int | None = None
+    speaker_count: int = 0
 
 
 class TranscriptParticipantWithEmail(TranscriptParticipant):
@@ -203,9 +206,15 @@ GetTranscript = Annotated[
 
 class CreateTranscript(BaseModel):
     name: str
-    source_language: str = Field("en")
+    # Left out, it is English, as it always was. An explicit null asks for
+    # auto-detect: the pipeline then omits the `language` param so the
+    # transcription backend (Whisper / Parakeet) detects the source.
+    source_language: str | None = Field("en")
     target_language: str = Field("en")
     source_kind: SourceKind | None = None
+    # Optional room to file the transcript under. Must be one the caller can
+    # see in the rooms list: their own, or a shared one.
+    room_id: str | None = None
 
 
 class UpdateTranscript(BaseModel):
@@ -283,19 +292,29 @@ async def transcripts_list(
     room_id: str | None = None,
     search_term: str | None = None,
     change_seq_from: int | None = None,
-    sort_by: Literal["created_at", "change_seq"] | None = None,
+    sort_by: TranscriptSortField | None = None,
     scope: TranscriptScope = "all",
+    from_datetime: SearchFromDatetimeParam = None,
+    to_datetime: SearchToDatetimeParam = None,
+    sort_order: SortOrder | None = None,
 ):
     user_id = user["sub"] if user else None
     _check_scope(scope, user_id)
 
-    # Default behavior preserved: sort_by=None → "-created_at"
-    if sort_by == "change_seq":
-        order_by = "change_seq"  # ASC (ascending for checkpoint-based polling)
-    elif sort_by == "created_at":
-        order_by = "-created_at"  # DESC (newest first, same as current default)
+    if from_datetime and to_datetime and from_datetime > to_datetime:
+        raise HTTPException(
+            status_code=400, detail="'from' must be less than or equal to 'to'"
+        )
+
+    # Without sort_order each field keeps the direction it always had:
+    # created_at (also the default field) newest first, change_seq ascending
+    # for checkpoint-based polling. duration defaults to longest first.
+    sort_field = sort_by or "created_at"
+    if sort_order is None:
+        descending = sort_field != "change_seq"
     else:
-        order_by = "-created_at"  # default, backward compatible
+        descending = sort_order == "desc"
+    order_by = f"-{sort_field}" if descending else sort_field
 
     return await apaginate(
         get_database(),
@@ -307,6 +326,8 @@ async def transcripts_list(
             search_term=search_term,
             order_by=order_by,
             change_seq_from=change_seq_from,
+            from_datetime=from_datetime,
+            to_datetime=to_datetime,
             return_query=True,
         ),
     )
@@ -323,11 +344,17 @@ async def transcripts_search(
     to_datetime: SearchToDatetimeParam = None,
     include_deleted: bool = False,
     scope: TranscriptScope = "all",
+    sort_by: Literal["created_at", "duration"] | None = None,
+    sort_order: SortOrder | None = None,
     user: Annotated[
         Optional[auth.UserInfo], Depends(auth.current_user_optional_if_public_mode)
     ] = None,
 ):
-    """Full-text search across transcript titles and content."""
+    """Full-text search across transcript titles and content.
+
+    Results are ordered by relevance (or by deletion date in the trash) unless
+    `sort_by` or `sort_order` is given.
+    """
     user_id = user["sub"] if user else None
 
     _check_scope(scope, user_id)
@@ -360,6 +387,8 @@ async def transcripts_search(
         to_datetime=to_datetime,
         include_deleted=include_deleted,
         scope=scope,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
 
     results, total = await search_controller.search_transcripts(search_params)
@@ -381,12 +410,24 @@ async def transcripts_create(
     ],
 ):
     user_id = user["sub"] if user else None
+
+    room_id = info.room_id or None
+    if room_id:
+        # Same visibility rule as GET /rooms. A room the caller cannot see is
+        # reported as missing, so its existence is not revealed.
+        room = await rooms_controller.get_by_id(room_id)
+        if not room or not (
+            room.is_shared or (user_id is not None and room.user_id == user_id)
+        ):
+            raise HTTPException(status_code=404, detail="Room not found")
+
     transcript = await transcripts_controller.add(
         info.name,
         source_kind=info.source_kind or SourceKind.LIVE,
         source_language=info.source_language,
         target_language=info.target_language,
         user_id=user_id,
+        room_id=room_id,
     )
 
     if user_id:
@@ -407,6 +448,30 @@ class GetTranscriptSegmentTopic(BaseModel):
     text: str
     start: float
     speaker: int
+    translation: str | None = None
+
+
+def _norm_segment_text(text: str) -> str:
+    """Whitespace-collapsed lowercase key used to match an as_segments() text
+    back to a TRANSCRIPT event's text, since the segment is reconstructed
+    from words and may differ from the event text in whitespace only."""
+    return " ".join(text.lower().split())
+
+
+def _build_translation_map(events: list) -> dict[str, str]:
+    """Build a {normalized_text -> translation} lookup from a transcript's
+    TRANSCRIPT events. Used by the topics endpoint to surface translations
+    that were captured live but never threaded into the topic/word model."""
+    out: dict[str, str] = {}
+    for ev in events or []:
+        if getattr(ev, "event", None) != "TRANSCRIPT":
+            continue
+        data = getattr(ev, "data", None) or {}
+        text = (data.get("text") or "").strip()
+        translation = data.get("translation")
+        if text and translation:
+            out[_norm_segment_text(text)] = translation
+    return out
 
 
 class GetTranscriptTopic(BaseModel):
@@ -419,7 +484,13 @@ class GetTranscriptTopic(BaseModel):
     segments: list[GetTranscriptSegmentTopic] = []
 
     @classmethod
-    def from_transcript_topic(cls, topic: TranscriptTopic, is_multitrack: bool = False):
+    def from_transcript_topic(
+        cls,
+        topic: TranscriptTopic,
+        is_multitrack: bool = False,
+        translations: dict[str, str] | None = None,
+    ):
+        tmap = translations or {}
         if not topic.words:
             # In previous version, words were missing
             # Just output a segment with speaker 0
@@ -430,6 +501,7 @@ class GetTranscriptTopic(BaseModel):
                     text=topic.transcript,
                     start=topic.timestamp,
                     speaker=0,
+                    translation=tmap.get(_norm_segment_text(topic.transcript)),
                 )
             ]
         else:
@@ -442,6 +514,7 @@ class GetTranscriptTopic(BaseModel):
                     text=segment.text,
                     start=segment.start,
                     speaker=segment.speaker,
+                    translation=tmap.get(_norm_segment_text(segment.text)),
                 )
                 for segment in transcript.as_segments(is_multitrack)
             ]
@@ -460,8 +533,15 @@ class GetTranscriptTopicWithWords(GetTranscriptTopic):
     words: list[Word] = []
 
     @classmethod
-    def from_transcript_topic(cls, topic: TranscriptTopic, is_multitrack: bool = False):
-        instance = super().from_transcript_topic(topic, is_multitrack)
+    def from_transcript_topic(
+        cls,
+        topic: TranscriptTopic,
+        is_multitrack: bool = False,
+        translations: dict[str, str] | None = None,
+    ):
+        instance = super().from_transcript_topic(
+            topic, is_multitrack, translations=translations
+        )
         if topic.words:
             instance.words = topic.words
         return instance
@@ -476,8 +556,15 @@ class GetTranscriptTopicWithWordsPerSpeaker(GetTranscriptTopic):
     words_per_speaker: list[SpeakerWords] = []
 
     @classmethod
-    def from_transcript_topic(cls, topic: TranscriptTopic, is_multitrack: bool = False):
-        instance = super().from_transcript_topic(topic, is_multitrack)
+    def from_transcript_topic(
+        cls,
+        topic: TranscriptTopic,
+        is_multitrack: bool = False,
+        translations: dict[str, str] | None = None,
+    ):
+        instance = super().from_transcript_topic(
+            topic, is_multitrack, translations=translations
+        )
         if topic.words:
             words_per_speakers = []
             # group words by speaker
@@ -707,10 +794,13 @@ async def transcript_get_topics(
     )
 
     is_multitrack = await _get_is_multitrack(transcript)
+    translations = _build_translation_map(transcript.events)
 
     # convert to GetTranscriptTopic
     return [
-        GetTranscriptTopic.from_transcript_topic(topic, is_multitrack)
+        GetTranscriptTopic.from_transcript_topic(
+            topic, is_multitrack, translations=translations
+        )
         for topic in transcript.topics
     ]
 
@@ -729,10 +819,13 @@ async def transcript_get_topics_with_words(
     )
 
     is_multitrack = await _get_is_multitrack(transcript)
+    translations = _build_translation_map(transcript.events)
 
     # convert to GetTranscriptTopicWithWords
     return [
-        GetTranscriptTopicWithWords.from_transcript_topic(topic, is_multitrack)
+        GetTranscriptTopicWithWords.from_transcript_topic(
+            topic, is_multitrack, translations=translations
+        )
         for topic in transcript.topics
     ]
 

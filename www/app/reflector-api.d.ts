@@ -359,6 +359,9 @@ export interface paths {
     /**
      * Transcripts Search
      * @description Full-text search across transcript titles and content.
+     *
+     *     Results are ordered by relevance (or by deletion date in the trash) unless
+     *     `sort_by` or `sort_order` is given.
      */
     get: operations["v1_transcripts_search"];
     put?: never;
@@ -856,7 +859,9 @@ export interface paths {
     };
     /**
      * Zulip Get Streams
-     * @description Get all Zulip streams.
+     * @description Get all Zulip streams. Returns [] if the upstream Zulip API is unreachable
+     *     or the server credentials are invalid — the client treats Zulip as an
+     *     optional integration and renders gracefully without a hard error.
      */
     get: operations["v1_zulip_get_streams"];
     put?: never;
@@ -876,7 +881,8 @@ export interface paths {
     };
     /**
      * Zulip Get Topics
-     * @description Get all topics for a specific Zulip stream.
+     * @description Get all topics for a specific Zulip stream. Returns [] on upstream failure
+     *     for the same reason as /zulip/streams above.
      */
     get: operations["v1_zulip_get_topics"];
     put?: never;
@@ -1082,6 +1088,12 @@ export interface components {
       zulip_enabled: boolean;
       /** Email Enabled */
       email_enabled: boolean;
+      /** Video Platforms */
+      video_platforms: ("whereby" | "daily" | "livekit")[];
+      /** Default Video Platform */
+      default_video_platform: ("whereby" | "daily" | "livekit") | null;
+      /** Auth Backend */
+      auth_backend: string;
     };
     /** CreateApiKeyRequest */
     CreateApiKeyRequest: {
@@ -1190,13 +1202,15 @@ export interface components {
        * Source Language
        * @default en
        */
-      source_language: string;
+      source_language: string | null;
       /**
        * Target Language
        * @default en
        */
       target_language: string;
       source_kind?: components["schemas"]["SourceKind"] | null;
+      /** Room Id */
+      room_id?: string | null;
     };
     /** DeletionStatus */
     DeletionStatus: {
@@ -1289,6 +1303,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
     };
     /** GetTranscriptSegmentTopic */
     GetTranscriptSegmentTopic: {
@@ -1298,6 +1317,8 @@ export interface components {
       start: number;
       /** Speaker */
       speaker: number;
+      /** Translation */
+      translation?: string | null;
     };
     /** GetTranscriptTopic */
     GetTranscriptTopic: {
@@ -1444,6 +1465,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1516,6 +1542,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1589,6 +1620,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1669,6 +1705,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1751,6 +1792,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -2174,6 +2220,12 @@ export interface components {
        * @default 0
        */
       total_match_count: number;
+      /**
+       * Speaker Count
+       * @description Number of distinct speakers in the transcript
+       * @default 0
+       */
+      speaker_count: number;
       /** Change Seq */
       change_seq?: number | null;
     };
@@ -3387,8 +3439,13 @@ export interface operations {
         room_id?: string | null;
         search_term?: string | null;
         change_seq_from?: number | null;
-        sort_by?: ("created_at" | "change_seq") | null;
+        sort_by?: ("created_at" | "change_seq" | "duration") | null;
         scope?: "all" | "owned_or_shared" | "attended";
+        /** @description Filter transcripts created on or after this datetime (ISO 8601 with timezone) */
+        from?: string | null;
+        /** @description Filter transcripts created on or before this datetime (ISO 8601 with timezone) */
+        to?: string | null;
+        sort_order?: ("asc" | "desc") | null;
         /** @description Page number */
         page?: number;
         /** @description Page size */
@@ -3470,6 +3527,8 @@ export interface operations {
         to?: string | null;
         include_deleted?: boolean;
         scope?: "all" | "owned_or_shared" | "attended";
+        sort_by?: ("created_at" | "duration") | null;
+        sort_order?: ("asc" | "desc") | null;
       };
       header?: never;
       path?: never;

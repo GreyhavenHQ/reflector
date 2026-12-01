@@ -56,7 +56,8 @@ class WebhookTranscriptPayload(BaseModel):
     webvtt: str | None
     topics: list[WebhookTopicPayload]
     participants: list[WebhookParticipantPayload]
-    source_language: NonEmptyString
+    # None for a transcript created with auto-detect (no language given).
+    source_language: NonEmptyString | None
     target_language: NonEmptyString
     status: NonEmptyString
     frontend_url: NonEmptyString

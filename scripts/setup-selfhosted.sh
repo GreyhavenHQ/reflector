@@ -190,19 +190,23 @@ env_set() {
 }
 
 compose_cmd() {
-    local profiles="" files="-f $COMPOSE_FILE"
-    [[ "$USE_CUSTOM_CA" == "true" ]] && files="$files -f $ROOT_DIR/docker-compose.ca.yml"
+    local args=("-f" "$COMPOSE_FILE")
+    if [[ "$USE_CUSTOM_CA" == "true" ]]; then
+        args+=("-f" "$ROOT_DIR/docker-compose.ca.yml")
+    fi
     for p in "${COMPOSE_PROFILES[@]}"; do
-        profiles="$profiles --profile $p"
+        args+=("--profile" "$p")
     done
-    docker compose $files $profiles "$@"
+    docker compose "${args[@]}" "$@"
 }
 
 # Compose command with only garage profile (for garage-only operations before full stack start)
 compose_garage_cmd() {
-    local files="-f $COMPOSE_FILE"
-    [[ "$USE_CUSTOM_CA" == "true" ]] && files="$files -f $ROOT_DIR/docker-compose.ca.yml"
-    docker compose $files --profile garage "$@"
+    local args=("-f" "$COMPOSE_FILE")
+    if [[ "$USE_CUSTOM_CA" == "true" ]]; then
+        args+=("-f" "$ROOT_DIR/docker-compose.ca.yml")
+    fi
+    docker compose "${args[@]}" --profile garage "$@"
 }
 
 # --- Config memory: replay last args if none provided ---
@@ -692,6 +696,16 @@ _generate_livekit_config() {
         rtc_config="  tcp_port: 7881
   port_range_start: 44200
   port_range_end: 44300"
+        # Docker Desktop (macOS) runs containers in a VM: the container address
+        # LiveKit advertises is unreachable from a browser on the host, so the
+        # call connects and then drops when media never arrives. Also advertise
+        # 127.0.0.1, where the ports above are published. The container address
+        # stays in the list for the egress service, which connects from inside
+        # the Docker network.
+        if [[ "$OS" == "Darwin" ]]; then
+            rtc_config+="
+  enable_loopback_candidate: true"
+        fi
     fi
 
     cat > "$ROOT_DIR/livekit.yaml" << LKEOF
@@ -1494,6 +1508,9 @@ $CUSTOM_DOMAIN {
     }
     handle /health {
         reverse_proxy server:1250
+    }
+    handle /v2* {
+        reverse_proxy ui:80
     }${lk_proxy_block}${hatchet_proxy_block}
     handle {
         reverse_proxy web:3000
@@ -1511,6 +1528,9 @@ $CUSTOM_DOMAIN {
     }
     handle /health {
         reverse_proxy server:1250
+    }
+    handle /v2* {
+        reverse_proxy ui:80
     }${lk_proxy_block}${hatchet_proxy_block}
     handle {
         reverse_proxy web:3000
@@ -1532,6 +1552,9 @@ CADDYEOF
     }
     handle /health {
         reverse_proxy server:1250
+    }
+    handle /v2* {
+        reverse_proxy ui:80
     }${lk_proxy_block}${hatchet_proxy_block}
     handle {
         reverse_proxy web:3000
@@ -1572,9 +1595,12 @@ step_services() {
         info "Building frontend image from source..."
         compose_cmd build web
         ok "Frontend image built"
+        info "Building v2 UI image from source..."
+        compose_cmd build ui
+        ok "v2 UI image built"
     else
         info "Pulling latest backend and frontend images..."
-        compose_cmd pull server web || warn "Pull failed — using cached images"
+        compose_cmd pull server web ui || warn "Pull failed — using cached images"
     fi
 
     # Hatchet is always needed (all processing pipelines use it)
@@ -1737,6 +1763,24 @@ step_health() {
         warn "Frontend not responding. Check: docker compose logs web"
     fi
 
+    # v2 UI
+    info "Waiting for v2 UI..."
+    local ui_ok=false
+    for i in $(seq 1 30); do
+        if curl -sf http://localhost:3001/v2/ > /dev/null 2>&1; then
+            ui_ok=true
+            break
+        fi
+        echo -ne "\r  Waiting for v2 UI... ($i/30)"
+        sleep 3
+    done
+    echo ""
+    if [[ "$ui_ok" == "true" ]]; then
+        ok "v2 UI healthy"
+    else
+        warn "v2 UI not responding. Check: docker compose logs ui"
+    fi
+
     # Caddy
     if [[ "$USE_CADDY" == "true" ]]; then
         sleep 2
@@ -1785,13 +1829,54 @@ step_health() {
 # =========================================================
 # Step 8: Hatchet token generation (gpu/cpu/Daily.co)
 # =========================================================
+# How long a generated Hatchet token stays valid (Go duration). hatchet-admin
+# defaults to 90 days, after which every worker fails with "invalid auth token".
+HATCHET_TOKEN_EXPIRES_IN="${HATCHET_TOKEN_EXPIRES_IN:-87600h}"
+# Replace the token when it has less than this many days left.
+HATCHET_TOKEN_RENEW_DAYS=30
+
+# Prints the "exp" claim (epoch seconds) of a JWT; prints nothing if unreadable.
+jwt_exp() {
+    local payload decoded
+    payload=$(printf '%s' "$1" | cut -d. -f2 | tr '_-' '/+')
+    [[ -z "$payload" ]] && return 0
+    case $(( ${#payload} % 4 )) in
+        2) payload="${payload}==" ;;
+        3) payload="${payload}=" ;;
+    esac
+    # GNU and recent macOS use -d; older macOS only knows -D
+    decoded=$(printf '%s' "$payload" | base64 -d 2>/dev/null) \
+        || decoded=$(printf '%s' "$payload" | base64 -D 2>/dev/null) \
+        || return 0
+    printf '%s' "$decoded" | grep -oE '"exp"[[:space:]]*:[[:space:]]*[0-9]+' | grep -oE '[0-9]+$' | head -1 || true
+}
+
 step_hatchet_token() {
     # Hatchet is always required — no gating needed
 
-    # Skip if token already set
-    if env_has_key "$SERVER_ENV" "HATCHET_CLIENT_TOKEN" && [[ -n "$(env_get "$SERVER_ENV" "HATCHET_CLIENT_TOKEN")" ]]; then
-        ok "HATCHET_CLIENT_TOKEN already set — skipping generation"
-        return
+    # Keep the current token unless it is expired or about to expire
+    local current_token=""
+    if env_has_key "$SERVER_ENV" "HATCHET_CLIENT_TOKEN"; then
+        current_token="$(env_get "$SERVER_ENV" "HATCHET_CLIENT_TOKEN")"
+        current_token="${current_token%\"}"
+        current_token="${current_token#\"}"
+    fi
+    if [[ -n "$current_token" ]]; then
+        local token_exp days_left
+        token_exp="$(jwt_exp "$current_token")"
+        if [[ -z "$token_exp" ]]; then
+            ok "HATCHET_CLIENT_TOKEN already set — skipping generation"
+            return
+        fi
+        days_left=$(( (token_exp - $(date +%s)) / 86400 ))
+        if (( days_left >= HATCHET_TOKEN_RENEW_DAYS )); then
+            ok "HATCHET_CLIENT_TOKEN already set (valid for ${days_left} more days) — skipping generation"
+            return
+        elif (( token_exp <= $(date +%s) )); then
+            warn "HATCHET_CLIENT_TOKEN has expired — generating a new one"
+        else
+            warn "HATCHET_CLIENT_TOKEN expires in ${days_left} days — generating a new one"
+        fi
     fi
 
     info "Step 8: Generating Hatchet API token"
@@ -1828,7 +1913,8 @@ step_hatchet_token() {
     # Generate token via hatchet-admin
     local token
     token=$(compose_cmd exec -T hatchet /hatchet-admin token create \
-        --config /config --tenant-id "$tenant_id" 2>/dev/null | tr -d '\n')
+        --config /config --tenant-id "$tenant_id" \
+        --expiresIn "$HATCHET_TOKEN_EXPIRES_IN" 2>/dev/null | tr -d '\n')
 
     if [[ -z "$token" ]]; then
         err "Failed to generate Hatchet token"
@@ -1839,12 +1925,15 @@ step_hatchet_token() {
     env_set "$SERVER_ENV" "HATCHET_CLIENT_TOKEN" "$token"
     ok "HATCHET_CLIENT_TOKEN generated and saved to server/.env"
 
-    # Restart services that need the token
-    info "Restarting services with new Hatchet token..."
+    # Recreate the services that need the token. A plain "restart" keeps the
+    # old container environment, so the new value in server/.env would not load.
+    info "Recreating services with new Hatchet token..."
     local restart_services="server worker hatchet-worker-llm"
-    [[ "$DAILY_DETECTED" == "true" ]] && restart_services="$restart_services hatchet-worker-cpu"
-    compose_cmd restart $restart_services
-    ok "Services restarted with Hatchet token"
+    if [[ "$DAILY_DETECTED" == "true" || "$LIVEKIT_DETECTED" == "true" ]]; then
+        restart_services="$restart_services hatchet-worker-cpu"
+    fi
+    compose_cmd up -d --no-deps --force-recreate $restart_services
+    ok "Services recreated with Hatchet token"
 }
 
 # =========================================================
@@ -1979,20 +2068,25 @@ EOF
     if [[ "$USE_CADDY" == "true" ]]; then
         if [[ -n "$CUSTOM_DOMAIN" ]]; then
             echo "  App:   https://$CUSTOM_DOMAIN"
+            echo "  App v2: https://$CUSTOM_DOMAIN/v2/"
             echo "  API:   https://$CUSTOM_DOMAIN/v1/"
         elif [[ -n "$PRIMARY_IP" ]]; then
             echo "  App:   https://$PRIMARY_IP  (accept self-signed cert in browser)"
+            echo "  App v2: https://$PRIMARY_IP/v2/"
             echo "  API:   https://$PRIMARY_IP/v1/"
             echo "  Local: https://localhost"
         else
             echo "  App:   https://localhost  (accept self-signed cert in browser)"
+            echo "  App v2: https://localhost/v2/"
             echo "  API:   https://localhost/v1/"
         fi
     elif [[ -n "$PRIMARY_IP" ]]; then
         echo "  App:   http://$PRIMARY_IP:3000"
+        echo "  App v2: http://$PRIMARY_IP:3001/v2/"
         echo "  API:   http://$PRIMARY_IP:1250"
     else
         echo "  App:   http://localhost:3000"
+        echo "  App v2: http://localhost:3001/v2/"
         echo "  API:   http://localhost:1250"
     fi
     echo ""

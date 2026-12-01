@@ -95,10 +95,11 @@ async def transcript_record_upload(
         transcript, {"status": "uploaded", "source_kind": SourceKind.FILE}
     )
 
-    # launch Hatchet workflow to process the file
+    # launch Hatchet workflow to process the file. The room id lets the
+    # pipeline send the room's webhook when the upload was filed under a room.
     workflow_id = await HatchetClientManager.start_workflow(
         "FilePipeline",
-        {"transcript_id": str(transcript_id)},
+        {"transcript_id": str(transcript_id), "room_id": transcript.room_id},
         additional_metadata={"transcript_id": str(transcript_id)},
     )
 

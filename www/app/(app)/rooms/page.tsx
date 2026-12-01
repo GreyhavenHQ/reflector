@@ -75,11 +75,11 @@ const recordingTypeOptions: SelectOption[] = [
   { label: "Cloud", value: "cloud" },
 ];
 
-const platformOptions: SelectOption[] = [
-  { label: "Whereby", value: "whereby" },
-  { label: "Daily", value: "daily" },
-  { label: "LiveKit", value: "livekit" },
-];
+const platformLabels: Record<string, string> = {
+  whereby: "Whereby",
+  daily: "Daily",
+  livekit: "LiveKit",
+};
 
 const roomInitialState = {
   name: "",
@@ -96,7 +96,8 @@ const roomInitialState = {
   icsUrl: "",
   icsEnabled: false,
   icsFetchInterval: DEFAULT_ICS_FETCH_INTERVAL_MINUTES,
-  platform: "whereby",
+  // Placeholder until /v1/config answers with the server's default platform.
+  platform: "daily",
   skipConsent: false,
   emailTranscriptTo: "",
   storeVideo: false,
@@ -116,10 +117,6 @@ export default function RoomsList() {
 
   const recordingTypeCollection = createListCollection({
     items: recordingTypeOptions,
-  });
-
-  const platformCollection = createListCollection({
-    items: platformOptions,
   });
 
   const [roomInput, setRoomInput] = useState<null | typeof roomInitialState>(
@@ -198,8 +195,45 @@ export default function RoomsList() {
     [detailedEditedRoom],
   );
 
+  // a new room starts on the server's default platform
+  const defaultPlatform = config?.default_video_platform;
+  const newRoom = useMemo(
+    () =>
+      defaultPlatform
+        ? { ...roomInitialState, platform: defaultPlatform }
+        : roomInitialState,
+    [defaultPlatform],
+  );
+
   // a room input value or a last api room state
-  const room = roomInput || editedRoom || roomInitialState;
+  const room = roomInput || editedRoom || newRoom;
+
+  // The server lists the platforms a room can be created on or switched to.
+  // A room already on another platform (e.g. Whereby) keeps it listed, so
+  // saving other settings does not silently move the room.
+  const originalPlatform =
+    isEditing && editRoomId
+      ? response?.items.find((roomData) => roomData.id === editRoomId)?.platform
+      : undefined;
+  const platformOptions: SelectOption[] = useMemo(() => {
+    const selectable: string[] = config?.video_platforms ?? [];
+    const options = selectable.map((value) => ({
+      label: platformLabels[value] ?? value,
+      value,
+    }));
+    if (originalPlatform && !selectable.includes(originalPlatform)) {
+      const label = platformLabels[originalPlatform] ?? originalPlatform;
+      options.unshift({
+        label: config ? `${label} (current)` : label,
+        value: originalPlatform,
+      });
+    }
+    return options;
+  }, [config, originalPlatform]);
+  const platformCollection = useMemo(
+    () => createListCollection({ items: platformOptions }),
+    [platformOptions],
+  );
 
   const roomTestWebhookMutation = useRoomTestWebhook();
 
@@ -579,7 +613,13 @@ export default function RoomsList() {
                         <Select.HiddenSelect />
                         <Select.Control>
                           <Select.Trigger>
-                            <Select.ValueText placeholder="Select platform" />
+                            <Select.ValueText
+                              placeholder={
+                                config && platformOptions.length === 0
+                                  ? "No video platform configured"
+                                  : "Select platform"
+                              }
+                            />
                           </Select.Trigger>
                           <Select.IndicatorGroup>
                             <Select.Indicator />

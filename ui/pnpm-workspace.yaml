@@ -1,0 +1,8 @@
+# pnpm settings for the ui package. Requires pnpm >= 10.
+#
+# Newer pnpm releases reject transitive dependencies that resolve outside the
+# registry (ERR_PNPM_EXOTIC_SUBDEP), and enforce that against the lockfile
+# even with --frozen-lockfile. @whereby.com/browser-sdk depends on
+# @whereby.com/media, which pulls rtcstats from a GitHub tarball, so the
+# policy has to be off until Whereby publishes rtcstats to the registry.
+blockExoticSubdeps: false

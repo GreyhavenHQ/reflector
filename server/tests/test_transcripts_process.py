@@ -69,7 +69,7 @@ async def test_transcript_process(
 
     HatchetClientManager.start_workflow.assert_called_once_with(
         "FilePipeline",
-        {"transcript_id": tid},
+        {"transcript_id": tid, "room_id": None},
         additional_metadata={"transcript_id": tid},
     )
 
@@ -100,7 +100,82 @@ async def test_transcript_process(
     HatchetClientManager.start_workflow.assert_called_once()
     call_kwargs = HatchetClientManager.start_workflow.call_args.kwargs
     assert call_kwargs["workflow_name"] == "FilePipeline"
-    assert call_kwargs["input_data"]["transcript_id"] == tid
+    assert call_kwargs["input_data"] == {"transcript_id": tid, "room_id": None}
+
+
+@pytest.mark.usefixtures("setup_database")
+@pytest.mark.asyncio
+async def test_upload_in_a_room_passes_the_room_to_the_file_pipeline(
+    tmpdir,
+    dummy_llm,
+    dummy_processors,
+    dummy_file_transcript,
+    dummy_file_diarization,
+    dummy_storage,
+    client,
+    monkeypatch,
+    mock_hatchet_client,
+):
+    """An upload filed under a room carries the room id, on upload and on
+    reprocess, so the pipeline can send the room's webhook."""
+    from reflector.db.rooms import rooms_controller
+    from reflector.db.transcripts import transcripts_controller
+    from reflector.hatchet.client import HatchetClientManager
+
+    monkeypatch.setattr(settings, "PUBLIC_MODE", True)
+
+    room = await rooms_controller.add(
+        name="upload-room",
+        user_id="someone",
+        zulip_auto_post=False,
+        zulip_stream="",
+        zulip_topic="",
+        is_locked=False,
+        room_mode="normal",
+        recording_type="cloud",
+        recording_trigger="automatic-2nd-participant",
+        is_shared=True,
+    )
+
+    response = await client.post(
+        "/transcripts",
+        json={"name": "test", "source_kind": "file", "room_id": room.id},
+    )
+    assert response.status_code == 200
+    tid = response.json()["id"]
+
+    response = await client.post(
+        f"/transcripts/{tid}/record/upload?chunk_number=0&total_chunks=1",
+        files={
+            "chunk": (
+                "test_short.wav",
+                open("tests/records/test_short.wav", "rb"),
+                "audio/mpeg",
+            ),
+        },
+    )
+    assert response.status_code == 200
+
+    HatchetClientManager.start_workflow.assert_called_once_with(
+        "FilePipeline",
+        {"transcript_id": tid, "room_id": room.id},
+        additional_metadata={"transcript_id": tid},
+    )
+
+    HatchetClientManager.start_workflow.reset_mock()
+    transcript = await transcripts_controller.get_by_id(tid)
+    await transcripts_controller.update(transcript, {"workflow_run_id": None})
+
+    with patch(
+        "reflector.services.transcript_process.task_is_scheduled_or_active",
+        return_value=False,
+    ):
+        response = await client.post(f"/transcripts/{tid}/process")
+        assert response.status_code == 200
+
+    call_kwargs = HatchetClientManager.start_workflow.call_args.kwargs
+    assert call_kwargs["workflow_name"] == "FilePipeline"
+    assert call_kwargs["input_data"] == {"transcript_id": tid, "room_id": room.id}
 
 
 @pytest.mark.usefixtures("setup_database")
@@ -328,3 +403,7 @@ async def test_reprocess_error_transcript_passes_force(monkeypatch, client):
     assert response.status_code == 200
     mock_dispatch.assert_called_once()
     assert mock_dispatch.call_args.kwargs["force"] is True
+
+    # The status flips as soon as the run is queued, without waiting for a worker
+    reprocessed = await transcripts_controller.get_by_id(transcript.id)
+    assert reprocessed.status == "processing"

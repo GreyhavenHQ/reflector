@@ -4,7 +4,7 @@ import itertools
 from dataclasses import dataclass
 from datetime import datetime
 from io import StringIO
-from typing import Annotated, Any, Dict, Iterator
+from typing import Annotated, Any, Dict, Iterator, Literal
 
 import sqlalchemy
 import webvtt
@@ -24,9 +24,11 @@ from pydantic import (
 from reflector.db import get_database
 from reflector.db.rooms import rooms
 from reflector.db.transcripts import (
+    SortOrder,
     SourceKind,
     TranscriptScope,
     TranscriptStatus,
+    transcript_order_by,
     transcript_visibility_clause,
     transcripts,
 )
@@ -145,6 +147,10 @@ class SearchParameters(BaseModel):
     to_datetime: datetime | None = None
     include_deleted: bool = False
     scope: TranscriptScope = "all"
+    # Both unset: most relevant first for a text query, otherwise most recently
+    # deleted (trash) or newest. Setting either one sorts by that field instead.
+    sort_by: Literal["created_at", "duration"] | None = None
+    sort_order: SortOrder | None = None
 
 
 class SearchResultDB(BaseModel):
@@ -180,6 +186,9 @@ class SearchResult(BaseModel):
     )
     total_match_count: NonNegativeInt = Field(
         default=0, description="Total number of matches found in the transcript"
+    )
+    speaker_count: NonNegativeInt = Field(
+        default=0, description="Number of distinct speakers in the transcript"
     )
     change_seq: int | None = None
 
@@ -368,6 +377,7 @@ class SearchController:
             transcripts.c.change_seq,
             transcripts.c.webvtt,
             transcripts.c.long_summary,
+            transcripts.c.participants,
             sqlalchemy.case(
                 (
                     transcripts.c.room_id.isnot(None) & rooms.c.id.is_(None),
@@ -431,14 +441,18 @@ class SearchController:
                 transcripts.c.created_at <= params.to_datetime
             )
 
-        if params.query_text is not None:
-            order_by = sqlalchemy.desc(sqlalchemy.text("rank"))
+        if params.sort_by is not None or params.sort_order is not None:
+            order_by = transcript_order_by(
+                params.sort_by or "created_at", params.sort_order != "asc"
+            )
+        elif params.query_text is not None:
+            order_by = [sqlalchemy.desc(sqlalchemy.text("rank"))]
         elif params.include_deleted:
-            order_by = sqlalchemy.desc(transcripts.c.deleted_at)
+            order_by = [sqlalchemy.desc(transcripts.c.deleted_at)]
         else:
-            order_by = sqlalchemy.desc(transcripts.c.created_at)
+            order_by = [sqlalchemy.desc(transcripts.c.created_at)]
 
-        query = base_query.order_by(order_by).limit(params.limit).offset(params.offset)
+        query = base_query.order_by(*order_by).limit(params.limit).offset(params.offset)
 
         rs = await get_database().fetch_all(query)
 
@@ -460,6 +474,12 @@ class SearchController:
             long_summary_r: str | None = r_dict.pop("long_summary", None)
             long_summary: NonEmptyString = try_parse_non_empty_string(long_summary_r)
             room_name: str | None = r_dict.pop("room_name", None)
+            participants_raw = r_dict.pop("participants", None) or []
+            speaker_count = (
+                len({p.get("speaker") for p in participants_raw if isinstance(p, dict)})
+                if isinstance(participants_raw, list)
+                else 0
+            )
             db_result = SearchResultDB.model_validate(r_dict)
 
             at_least_one_source = webvtt is not None or long_summary is not None
@@ -477,6 +497,7 @@ class SearchController:
                 room_name=room_name,
                 search_snippets=snippets,
                 total_match_count=total_match_count,
+                speaker_count=speaker_count,
             )
 
         try:

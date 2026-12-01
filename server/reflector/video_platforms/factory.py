@@ -1,9 +1,18 @@
 from reflector.settings import settings
 from reflector.storage import get_dailyco_storage, get_whereby_storage
 
-from ..schemas.platform import LIVEKIT_PLATFORM, WHEREBY_PLATFORM, Platform
+from ..schemas.platform import (
+    DAILY_PLATFORM,
+    LIVEKIT_PLATFORM,
+    WHEREBY_PLATFORM,
+    Platform,
+)
 from .base import VideoPlatformClient, VideoPlatformConfig
 from .registry import get_platform_client
+
+# Platforms a room can be created on or switched to. Whereby keeps working for
+# rooms that already use it, but is no longer offered for selection.
+SELECTABLE_PLATFORMS: tuple[Platform, ...] = (DAILY_PLATFORM, LIVEKIT_PLATFORM)
 
 
 def get_platform_config(platform: Platform) -> VideoPlatformConfig:
@@ -72,3 +81,28 @@ def get_platform_config(platform: Platform) -> VideoPlatformConfig:
 def create_platform_client(platform: Platform) -> VideoPlatformClient:
     config = get_platform_config(platform)
     return get_platform_client(platform, config)
+
+
+def is_platform_configured(platform: Platform) -> bool:
+    """Whether create_platform_client() would succeed for this platform."""
+    try:
+        get_platform_config(platform)
+    except ValueError:
+        return False
+    return True
+
+
+def get_selectable_platforms() -> list[Platform]:
+    """Platforms to offer in room forms: selectable and configured on this server."""
+    return [p for p in SELECTABLE_PLATFORMS if is_platform_configured(p)]
+
+
+def pick_default_platform(selectable: list[Platform]) -> Platform | None:
+    """Platform to preselect for a new room, from the selectable ones.
+
+    DEFAULT_VIDEO_PLATFORM wins when it is selectable; otherwise the first
+    selectable platform, or None when no platform is configured.
+    """
+    if settings.DEFAULT_VIDEO_PLATFORM in selectable:
+        return settings.DEFAULT_VIDEO_PLATFORM
+    return selectable[0] if selectable else None

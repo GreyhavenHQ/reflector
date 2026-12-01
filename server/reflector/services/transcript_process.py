@@ -28,6 +28,7 @@ class ProcessError:
 @dataclass
 class FileProcessingConfig:
     transcript_id: NonEmptyString
+    room_id: NonEmptyString | None = None
     mode: Literal["file"] = "file"
 
 
@@ -170,6 +171,7 @@ async def prepare_transcript_processing(validation: ValidationOk) -> PrepareResu
 
     return FileProcessingConfig(
         transcript_id=validation.transcript_id,
+        room_id=validation.room_id,
     )
 
 
@@ -275,7 +277,10 @@ async def dispatch_transcript_processing(
         # File processing uses Hatchet workflow
         workflow_id = await HatchetClientManager.start_workflow(
             workflow_name="FilePipeline",
-            input_data={"transcript_id": config.transcript_id},
+            input_data={
+                "transcript_id": config.transcript_id,
+                "room_id": config.room_id,
+            },
             additional_metadata={"transcript_id": config.transcript_id},
         )
 

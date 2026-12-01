@@ -236,6 +236,47 @@ async def test_anonymous_join_records_nothing(platform_client, client):
 
 
 @pytest.mark.asyncio
+async def test_whereby_join_hides_host_url_from_guests(platform_client, client):
+    room, meeting = await create_platform_meeting("whereby")
+
+    response = await client.post(f"/rooms/{room.name}/meetings/{meeting.id}/join")
+    assert response.status_code == 200, response.text
+    assert response.json()["host_room_url"] == ""
+    assert response.json()["room_url"] == meeting.room_url
+
+    async with authenticated_client_ctx():
+        response = await client.post(f"/rooms/{room.name}/meetings/{meeting.id}/join")
+    assert response.status_code == 200, response.text
+    assert response.json()["host_room_url"] == ""
+
+
+@pytest.mark.asyncio
+async def test_whereby_join_gives_host_url_to_owner(platform_client, client):
+    room = await create_room(name="room-owned", user_id="randomuserid")
+    await rooms_controller.update(room, {"platform": "whereby"})
+    room = await rooms_controller.get_by_id(room.id)
+    meeting = await create_meeting(room, "meeting-owned")
+
+    async with authenticated_client_ctx():
+        response = await client.post(f"/rooms/{room.name}/meetings/{meeting.id}/join")
+    assert response.status_code == 200, response.text
+    assert response.json()["host_room_url"] == meeting.host_room_url
+
+
+@pytest.mark.asyncio
+async def test_whereby_join_gives_host_url_in_shared_room(platform_client, client):
+    room = await create_room(name="room-shared", is_shared=True)
+    await rooms_controller.update(room, {"platform": "whereby"})
+    room = await rooms_controller.get_by_id(room.id)
+    meeting = await create_meeting(room, "meeting-shared")
+
+    async with authenticated_client_ctx():
+        response = await client.post(f"/rooms/{room.name}/meetings/{meeting.id}/join")
+    assert response.status_code == 200, response.text
+    assert response.json()["host_room_url"] == meeting.host_room_url
+
+
+@pytest.mark.asyncio
 async def test_join_succeeds_when_attendee_write_fails(platform_client, client):
     room, meeting = await create_platform_meeting("whereby")
 

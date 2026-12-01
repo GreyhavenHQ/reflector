@@ -460,6 +460,7 @@ async def rooms_ics_status(
     )
 
 
+## TODO: Only active meetings from non logged in so UI works but doesn't show historical
 @router.get("/rooms/{room_name}/meetings", response_model=list[CalendarEventResponse])
 async def rooms_list_meetings(
     room_name: str,
@@ -656,5 +657,13 @@ async def rooms_join_meeting(
         meeting = meeting.model_copy()
         # For LiveKit, room_url is the WS URL; token goes as a query param
         meeting.room_url = add_query_param(meeting.room_url, "token", token)
+
+    elif (
+        meeting.platform == "whereby" and user_id != room.user_id and not room.is_shared
+    ):
+        # Same rule as rooms_get_meeting: the Whereby host link grants host
+        # privileges, so only the room owner (or a shared room) receives it.
+        meeting = meeting.model_copy()
+        meeting.host_room_url = ""
 
     return meeting

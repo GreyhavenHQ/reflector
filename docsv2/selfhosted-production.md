@@ -272,7 +272,7 @@ To change the configuration, pass new flags — they override and replace the sa
 | `ZULIP_BOT_EMAIL` | Zulip bot email address | *(unset)* |
 | `ZULIP_DAG_STREAM` | Zulip stream for pipeline failure alerts | *(unset)* |
 | `ZULIP_DAG_TOPIC` | Zulip topic for pipeline failure alerts | *(unset)* |
-| `HATCHET_CLIENT_TOKEN` | Hatchet API token (auto-generated) | *(unset)* |
+| `HATCHET_CLIENT_TOKEN` | Hatchet API token (auto-generated, valid 10 years; the setup script replaces it when it is expired or has under 30 days left. Set `HATCHET_TOKEN_EXPIRES_IN`, e.g. `2160h`, when running the script for a shorter lifetime) | *(unset)* |
 | `HATCHET_CLIENT_SERVER_URL` | Hatchet server URL | Auto-set when Daily.co configured |
 | `HATCHET_CLIENT_HOST_PORT` | Hatchet gRPC address | Auto-set when Daily.co configured |
 | `TRANSCRIPT_FILE_TIMEOUT` | HTTP timeout (seconds) for file transcription requests | `600` (`3600` in CPU mode) |
@@ -476,6 +476,7 @@ By default, authentication is disabled (`AUTH_BACKEND=none`, `FEATURE_REQUIRE_LO
    AUTH_BACKEND=jwt
    AUTH_JWT_AUDIENCE=your-client-id
    ```
+   `AUTH_JWT_AUDIENCE` also accepts several client ids separated by commas (`id-one,id-two`), for when two frontends sign users in through different OIDC clients. The clients must use the same signing key and subject mode so a person is the same Reflector user through either.
 4. Update `www/.env`:
    ```env
    FEATURE_REQUIRE_LOGIN=true
