@@ -2,7 +2,7 @@ import asyncio
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Literal
 from urllib.parse import unquote
 
@@ -15,10 +15,12 @@ from pydantic import ValidationError
 
 from reflector.asynctask import asynctask
 from reflector.dailyco_api import FinishedRecordingResponse, RecordingResponse
+from reflector.db.calendar_events import calendar_events_controller
 from reflector.db.daily_participant_sessions import (
     DailyParticipantSession,
     daily_participant_sessions_controller,
 )
+from reflector.db.meeting_attendees import meeting_attendees_controller
 from reflector.db.meetings import meetings_controller
 from reflector.db.recordings import Recording, recordings_controller
 from reflector.db.rooms import rooms_controller
@@ -55,6 +57,18 @@ from reflector.video_platforms.whereby_utils import (
 )
 
 logger = structlog.wrap_logger(get_task_logger(__name__))
+
+# A meeting that is still running gets its end date pushed forward, so
+# participants can leave and rejoin a meeting that outlives its planned end.
+# The extension is applied only once the remaining time drops below the
+# threshold, which keeps the extra platform API calls to one every few hours.
+MEETING_EXTENSION_THRESHOLD = timedelta(hours=4)
+MEETING_EXTENSION_DURATION = timedelta(hours=8)
+
+# A scheduled meeting that everybody left is kept until its calendar end plus
+# this grace, so an early visitor who leaves again does not end the slot for
+# the people arriving at the scheduled time.
+SCHEDULED_MEETING_GRACE = timedelta(minutes=5)
 
 
 @shared_task
@@ -782,6 +796,16 @@ async def poll_daily_room_presence(meeting_id: str) -> None:
             await daily_participant_sessions_controller.batch_upsert_sessions(
                 missing_sessions
             )
+            # Daily sets userId to the session id for anonymous participants.
+            attendee_ids = [
+                s.user_id
+                for s in missing_sessions
+                if s.user_id not in (None, s.session_id)
+            ]
+            try:
+                await meeting_attendees_controller.add_many(meeting.id, attendee_ids)
+            except Exception:
+                logger.exception("Failed to record attendees", meeting_id=meeting.id)
             logger.info(
                 "Sessions added",
                 meeting_id=meeting.id,
@@ -824,18 +848,74 @@ async def poll_daily_room_presence_task(meeting_id: str) -> None:
     await poll_daily_room_presence(meeting_id)
 
 
+async def extend_meeting_lease(meeting, client, end_date, current_time) -> None:
+    """Push `end_date` forward for a meeting that is still running.
+
+    Meetings are created with a fixed end date. Without this, a meeting that
+    outlives that date stays active but is refused by the join endpoint
+    ("Meeting has ended") and disappears from the active meeting lists, so a
+    participant who leaves cannot come back.
+
+    The platform-side expiration is updated as well (Daily rooms carry their own
+    `exp`). A platform failure is logged and the database is still extended:
+    participants already in the meeting are unaffected, and the join endpoint
+    stops refusing them on our side.
+    """
+    if end_date - current_time >= MEETING_EXTENSION_THRESHOLD:
+        return
+
+    new_end_date = current_time + MEETING_EXTENSION_DURATION
+
+    try:
+        await client.extend_meeting_expiration(meeting.room_name, new_end_date)
+    except Exception:
+        logger.warning(
+            "Failed to extend platform meeting expiration",
+            meeting_id=meeting.id,
+            room_name=meeting.room_name,
+            exc_info=True,
+        )
+
+    await meetings_controller.update_meeting(meeting.id, end_date=new_end_date)
+    logger.info(
+        "Meeting end date extended - still running",
+        meeting_id=meeting.id,
+        room_name=meeting.room_name,
+        previous_end_date=end_date.isoformat(),
+        new_end_date=new_end_date.isoformat(),
+    )
+
+
+async def scheduled_end_date(meeting) -> datetime | None:
+    """Calendar end of a scheduled meeting plus grace, or None for ad hoc ones."""
+    if not meeting.calendar_event_id:
+        return None
+    event = await calendar_events_controller.get_by_id(meeting.calendar_event_id)
+    if not event:
+        return None
+    end_time = event.end_time
+    if end_time.tzinfo is None:
+        end_time = end_time.replace(tzinfo=timezone.utc)
+    return end_time + SCHEDULED_MEETING_GRACE
+
+
 @shared_task
 @asynctask
 async def process_meetings():
     """
     Checks which meetings are still active and deactivates those that have ended.
 
+    Meetings with active sessions also get their end date extended when they
+    are about to expire (see extend_meeting_lease).
+
     Deactivation logic:
     - Active sessions: Keep meeting active regardless of scheduled time
     - No active sessions:
       * Calendar meetings:
-        - If previously used (had sessions): Deactivate immediately
-        - If never used: Keep active until scheduled end time, then deactivate
+        - If previously used (had sessions): Deactivate once the calendar end
+          plus a grace period has passed; before that, keep it (an early
+          visitor leaving must not end the slot)
+        - If never used: Keep active until the meeting end date, then deactivate
       * On-the-fly meetings: Deactivate immediately (created when someone joins,
         so no sessions means everyone left)
 
@@ -886,9 +966,17 @@ async def process_meetings():
 
                 if has_active_sessions:
                     logger_.debug("Meeting still has active sessions, keep it")
+                    await extend_meeting_lease(meeting, client, end_date, current_time)
                 elif has_had_sessions:
-                    should_deactivate = True
-                    logger_.info("Meeting ended - all participants left")
+                    scheduled_end = await scheduled_end_date(meeting)
+                    if scheduled_end and current_time < scheduled_end:
+                        logger_.info(
+                            "Participants left before the scheduled end, keep it",
+                            scheduled_end=scheduled_end.isoformat(),
+                        )
+                    else:
+                        should_deactivate = True
+                        logger_.info("Meeting ended - all participants left")
                 elif not has_had_sessions:
                     # No sessions recorded — either no one joined, or webhooks
                     # didn't arrive (e.g. local dev without tunnel).

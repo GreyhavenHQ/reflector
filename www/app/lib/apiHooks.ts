@@ -58,6 +58,7 @@ export function useTranscriptsSearch(
     room_id?: string;
     source_kind?: SourceKind;
     include_deleted?: boolean;
+    scope?: "all" | "owned_or_shared" | "attended";
   } = {},
 ) {
   return $api.useQuery(
@@ -72,6 +73,7 @@ export function useTranscriptsSearch(
           room_id: options.room_id,
           source_kind: options.source_kind,
           include_deleted: options.include_deleted,
+          scope: options.scope,
         },
       },
     },
@@ -361,7 +363,7 @@ export function useTranscriptUploadAudio() {
         });
       },
       onError: (error) => {
-        console.log(error)
+        console.log(error);
         setError(error as Error, "There was an error uploading the audio file");
       },
     },
@@ -410,6 +412,25 @@ export function useTranscriptMP3(transcriptId: NonEmptyString | null) {
     },
     {
       enabled: !!transcriptId && isAuthenticated,
+    },
+  );
+}
+
+export function useTranscriptDownloads(
+  transcriptId: NonEmptyString | null,
+  enabled: boolean,
+) {
+  return $api.useQuery(
+    "get",
+    "/v1/transcripts/{transcript_id}/downloads",
+    {
+      params: {
+        path: { transcript_id: transcriptId! },
+      },
+    },
+    {
+      enabled: !!transcriptId && enabled,
+      gcTime: 0,
     },
   );
 }
@@ -827,7 +848,10 @@ const MEETING_LIST_PATH_PARTIALS = [
   MEETINGS_UPCOMING_PATH_PARTIAL,
 ];
 
-export function useRoomActiveMeetings(roomName: string | null) {
+export function useRoomActiveMeetings(
+  roomName: string | null,
+  options: { refetchInterval?: number; refetchOnWindowFocus?: boolean } = {},
+) {
   return $api.useQuery(
     "get",
     "/v1/rooms/{room_name}/meetings/active" satisfies `/v1/rooms/{room_name}/${typeof MEETINGS_ACTIVE_PATH_PARTIAL}`,
@@ -838,6 +862,7 @@ export function useRoomActiveMeetings(roomName: string | null) {
     },
     {
       enabled: !!roomName,
+      ...options,
     },
   );
 }

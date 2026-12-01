@@ -40,6 +40,14 @@ class RoomProperties(BaseModel):
     )
     enable_chat: bool = Field(default=True, description="Enable in-meeting chat")
     enable_screenshare: bool = Field(default=True, description="Enable screen sharing")
+    enable_emoji_reactions: bool | None = Field(
+        default=None,
+        description="Show the Daily Prebuilt emoji reactions button (None keeps the domain default)",
+    )
+    enable_hand_raising: bool | None = Field(
+        default=None,
+        description="Show the Daily Prebuilt hand raising controls (None keeps the domain default)",
+    )
     enable_knocking: bool = Field(
         default=False,
         description="Enable knocking for private rooms (allows participants to request access)",
@@ -72,6 +80,19 @@ class CreateRoomRequest(BaseModel):
     properties: RoomProperties = Field(
         default_factory=RoomProperties, description="Room configuration properties"
     )
+
+
+class UpdateRoomRequest(BaseModel):
+    """
+    Request to update an existing Daily.co room.
+
+    Only the properties explicitly set on `properties` are sent, so an update
+    never resets unrelated room settings.
+
+    Reference: https://docs.daily.co/reference/rest-api/rooms/set-room-config
+    """
+
+    properties: RoomProperties = Field(description="Room properties to update")
 
 
 class MeetingTokenProperties(BaseModel):

@@ -8,12 +8,13 @@ from typing import Annotated, Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi_pagination import Page
 from fastapi_pagination.ext.databases import apaginate
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from redis.exceptions import LockError
 
 import reflector.auth as auth
 from reflector.db import get_database
 from reflector.db.calendar_events import calendar_events_controller
+from reflector.db.meeting_attendees import meeting_attendees_controller
 from reflector.db.meetings import meetings_controller
 from reflector.db.rooms import rooms_controller
 from reflector.redis_cache import RedisAsyncLock, get_async_redis_client
@@ -94,7 +95,8 @@ class CreateRoom(BaseModel):
     webhook_url: str
     webhook_secret: str
     ics_url: Optional[str] = None
-    ics_fetch_interval: int = 300
+    # seconds; the UI offers whole minutes and converts
+    ics_fetch_interval: int = Field(300, ge=60)
     ics_enabled: bool = False
     platform: Platform
     skip_consent: bool = False
@@ -115,7 +117,7 @@ class UpdateRoom(BaseModel):
     webhook_url: Optional[str] = None
     webhook_secret: Optional[str] = None
     ics_url: Optional[str] = None
-    ics_fetch_interval: Optional[int] = None
+    ics_fetch_interval: Optional[int] = Field(None, ge=60)
     ics_enabled: Optional[bool] = None
     platform: Optional[Platform] = None
     skip_consent: Optional[bool] = None
@@ -583,6 +585,12 @@ async def rooms_join_meeting(
     if meeting.end_date <= current_time:
         raise HTTPException(status_code=400, detail="Meeting has ended")
 
+    if user_id is not None:
+        try:
+            await meeting_attendees_controller.add(meeting.id, user_id)
+        except Exception:
+            logger.exception("Failed to record attendee for meeting %s", meeting.id)
+
     if meeting.platform == "daily" and user_id is not None:
         client = create_platform_client(meeting.platform)
         # Show Daily's built-in recording UI when:
@@ -649,5 +657,13 @@ async def rooms_join_meeting(
         meeting = meeting.model_copy()
         # For LiveKit, room_url is the WS URL; token goes as a query param
         meeting.room_url = add_query_param(meeting.room_url, "token", token)
+
+    elif (
+        meeting.platform == "whereby" and user_id != room.user_id and not room.is_shared
+    ):
+        # Same rule as rooms_get_meeting: the Whereby host link grants host
+        # privileges, so only the room owner (or a shared room) receives it.
+        meeting = meeting.model_copy()
+        meeting.host_room_url = ""
 
     return meeting

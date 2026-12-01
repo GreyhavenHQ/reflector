@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.48.1](https://github.com/GreyhavenHQ/reflector/compare/v0.48.0...v0.48.1) (2026-11-07)
+
+
+### Bug Fixes
+
+* hide transcript audio from anonymous downloads ([#989](https://github.com/GreyhavenHQ/reflector/issues/989)) ([259f96a](https://github.com/GreyhavenHQ/reflector/commit/259f96a85e8ad698ab84d4a4376d3b77839a633d))
+
+## [0.48.0](https://github.com/GreyhavenHQ/reflector/compare/v0.47.1...v0.48.0) (2026-11-03)
+
+
+### Features
+
+* enable emojis reaction and hand raising ([#987](https://github.com/GreyhavenHQ/reflector/issues/987)) ([3e1f066](https://github.com/GreyhavenHQ/reflector/commit/3e1f0669e20f5d23004d4e564d724f0b0b08c85a))
+
+## [0.47.1](https://github.com/GreyhavenHQ/reflector/compare/v0.47.0...v0.47.1) (2026-10-27)
+
+
+### Bug Fixes
+
+* **calendar:** keep scheduled meetings joinable and fix the fetch interval unit ([#985](https://github.com/GreyhavenHQ/reflector/issues/985)) ([569da23](https://github.com/GreyhavenHQ/reflector/commit/569da23b354456f1ea3bdc477ff96c17eddedecc))
+
+## [0.47.0](https://github.com/GreyhavenHQ/reflector/compare/v0.46.2...v0.47.0) (2026-10-26)
+
+
+### Features
+
+* list attended meetings in browse and transcript API ([#984](https://github.com/GreyhavenHQ/reflector/issues/984)) ([51e7d1e](https://github.com/GreyhavenHQ/reflector/commit/51e7d1e1acb514833aefc441c3c77f8ef65ad44e))
+* replace the transcript zip with a downloads panel ([#982](https://github.com/GreyhavenHQ/reflector/issues/982)) ([6923eea](https://github.com/GreyhavenHQ/reflector/commit/6923eea223ad134f44d44e7f008bc95e97a92541))
+
+## [0.46.2](https://github.com/GreyhavenHQ/reflector/compare/v0.46.1...v0.46.2) (2026-08-24)
+
+
+### Bug Fixes
+
+* **www:** approve dependency build scripts for pnpm 11 ([#977](https://github.com/GreyhavenHQ/reflector/issues/977)) ([56324fd](https://github.com/GreyhavenHQ/reflector/commit/56324fd50e4a99ffb89cfb26117fb054c1a1c1a5))
+
+## [0.46.1](https://github.com/GreyhavenHQ/reflector/compare/v0.46.0...v0.46.1) (2026-08-24)
+
+
+### Bug Fixes
+
+* **www:** copy pnpm-workspace.yaml into Docker deps stage ([#975](https://github.com/GreyhavenHQ/reflector/issues/975)) ([3ad083e](https://github.com/GreyhavenHQ/reflector/commit/3ad083e527deed959ff9308a7e9aeb6ab4acc82b))
+
+## [0.46.0](https://github.com/GreyhavenHQ/reflector/compare/v0.45.0...v0.46.0) (2026-08-24)
+
+
+### Features
+
+* tag outbound LLM calls with app and context attribution ([#971](https://github.com/GreyhavenHQ/reflector/issues/971)) ([70d38db](https://github.com/GreyhavenHQ/reflector/commit/70d38db97080bd3a182fbc06d171970e1288adc6))
+* **www:** show room and date on the transcript detail page ([#972](https://github.com/GreyhavenHQ/reflector/issues/972)) ([a9e74ec](https://github.com/GreyhavenHQ/reflector/commit/a9e74eccf22741f06b0340d233a93b1801e5fee9))
+
+
+### Bug Fixes
+
+* allow rejoining a long-running meeting ([#974](https://github.com/GreyhavenHQ/reflector/issues/974)) ([b77b237](https://github.com/GreyhavenHQ/reflector/commit/b77b237b8369a944d4b4ed276dd6df87c8de3387))
+* past due meetings are now 8h for ics ([#958](https://github.com/GreyhavenHQ/reflector/issues/958)) ([52888f6](https://github.com/GreyhavenHQ/reflector/commit/52888f692fee2c5c06f62e51230b0ecfd54b8814))
+* **www:** stop leaking access and refresh tokens into frontend logs ([#973](https://github.com/GreyhavenHQ/reflector/issues/973)) ([19b19ff](https://github.com/GreyhavenHQ/reflector/commit/19b19ff6b5f934fcf5fcca6d0e4256b3d94df137))
+
 ## [0.45.0](https://github.com/GreyhavenHQ/reflector/compare/v0.44.0...v0.45.0) (2026-04-09)
 
 

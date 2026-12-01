@@ -636,6 +636,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/transcripts/{transcript_id}/downloads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Transcript Get Downloads */
+    get: operations["v1_transcript_get_downloads"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/transcripts/{transcript_id}/download/file/{entry_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Transcript Download File */
+    get: operations["v1_transcript_download_file"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/transcripts/{transcript_id}/download/zip": {
     parameters: {
       query?: never;
@@ -822,7 +856,9 @@ export interface paths {
     };
     /**
      * Zulip Get Streams
-     * @description Get all Zulip streams.
+     * @description Get all Zulip streams. Returns [] if the upstream Zulip API is unreachable
+     *     or the server credentials are invalid — the client treats Zulip as an
+     *     optional integration and renders gracefully without a hard error.
      */
     get: operations["v1_zulip_get_streams"];
     put?: never;
@@ -842,7 +878,8 @@ export interface paths {
     };
     /**
      * Zulip Get Topics
-     * @description Get all topics for a specific Zulip stream.
+     * @description Get all topics for a specific Zulip stream. Returns [] on upstream failure
+     *     for the same reason as /zulip/streams above.
      */
     get: operations["v1_zulip_get_topics"];
     put?: never;
@@ -1048,6 +1085,12 @@ export interface components {
       zulip_enabled: boolean;
       /** Email Enabled */
       email_enabled: boolean;
+      /** Video Platforms */
+      video_platforms: ("whereby" | "daily" | "livekit")[];
+      /** Default Video Platform */
+      default_video_platform: ("whereby" | "daily" | "livekit") | null;
+      /** Auth Backend */
+      auth_backend: string;
     };
     /** CreateApiKeyRequest */
     CreateApiKeyRequest: {
@@ -1152,22 +1195,47 @@ export interface components {
     CreateTranscript: {
       /** Name */
       name: string;
-      /**
-       * Source Language
-       * @default en
-       */
-      source_language: string;
+      /** Source Language */
+      source_language?: string | null;
       /**
        * Target Language
        * @default en
        */
       target_language: string;
       source_kind?: components["schemas"]["SourceKind"] | null;
+      /** Room Id */
+      room_id?: string | null;
     };
     /** DeletionStatus */
     DeletionStatus: {
       /** Status */
       status: string;
+    };
+    /** DownloadEntry */
+    DownloadEntry: {
+      /** Id */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "text"
+        | "subtitles"
+        | "summary"
+        | "audio"
+        | "cloud_video"
+        | "track";
+      /** Label */
+      label: string;
+      /** Participant Name */
+      participant_name?: string | null;
+      /** Filename */
+      filename: string;
+      /** Size */
+      size?: number | null;
+      /** Url */
+      url: string;
     };
     /** GetTranscriptMinimal */
     GetTranscriptMinimal: {
@@ -1229,6 +1297,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
     };
     /** GetTranscriptSegmentTopic */
     GetTranscriptSegmentTopic: {
@@ -1238,6 +1311,8 @@ export interface components {
       start: number;
       /** Speaker */
       speaker: number;
+      /** Translation */
+      translation?: string | null;
     };
     /** GetTranscriptTopic */
     GetTranscriptTopic: {
@@ -1384,6 +1459,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1456,6 +1536,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1529,6 +1614,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1609,6 +1699,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -1691,6 +1786,11 @@ export interface components {
       has_cloud_video: boolean;
       /** Cloud Video Duration */
       cloud_video_duration?: number | null;
+      /**
+       * Speaker Count
+       * @default 0
+       */
+      speaker_count: number;
       /** Participants */
       participants:
         | components["schemas"]["TranscriptParticipantWithEmail"][]
@@ -2114,6 +2214,12 @@ export interface components {
        * @default 0
        */
       total_match_count: number;
+      /**
+       * Speaker Count
+       * @description Number of distinct speakers in the transcript
+       * @default 0
+       */
+      speaker_count: number;
       /** Change Seq */
       change_seq?: number | null;
     };
@@ -2198,6 +2304,13 @@ export interface components {
       action_items: {
         [key: string]: unknown;
       };
+    };
+    /** TranscriptDownloads */
+    TranscriptDownloads: {
+      /** Entries */
+      entries: components["schemas"]["DownloadEntry"][];
+      /** Zip Url */
+      zip_url: string;
     };
     /** TranscriptDuration */
     TranscriptDuration: {
@@ -3321,6 +3434,7 @@ export interface operations {
         search_term?: string | null;
         change_seq_from?: number | null;
         sort_by?: ("created_at" | "change_seq") | null;
+        scope?: "all" | "owned_or_shared" | "attended";
         /** @description Page number */
         page?: number;
         /** @description Page size */
@@ -3401,6 +3515,7 @@ export interface operations {
         /** @description Filter transcripts created on or before this datetime (ISO 8601 with timezone) */
         to?: string | null;
         include_deleted?: boolean;
+        scope?: "all" | "owned_or_shared" | "attended";
       };
       header?: never;
       path?: never;
@@ -4132,9 +4247,77 @@ export interface operations {
       };
     };
   };
-  v1_transcript_download_zip: {
+  v1_transcript_get_downloads: {
     parameters: {
       query?: never;
+      header?: never;
+      path: {
+        transcript_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TranscriptDownloads"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  v1_transcript_download_file: {
+    parameters: {
+      query: {
+        token: string;
+      };
+      header?: never;
+      path: {
+        transcript_id: string;
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  v1_transcript_download_zip: {
+    parameters: {
+      query: {
+        token: string;
+        ids: string[];
+      };
       header?: never;
       path: {
         transcript_id: string;
