@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/GreyhavenHQ/reflector/compare/v0.48.1...v0.49.0) (2026-12-01)
+
+
+### Features
+
+* new UI (v2) on the Greyhaven design system, deployable next to the old UI ([#992](https://github.com/GreyhavenHQ/reflector/issues/992)) ([958553e](https://github.com/GreyhavenHQ/reflector/commit/958553e6cff21f3e982f3e0d33cf4b30b765c95e))
+
 ## [0.48.1](https://github.com/GreyhavenHQ/reflector/compare/v0.48.0...v0.48.1) (2026-11-07)
 
 
