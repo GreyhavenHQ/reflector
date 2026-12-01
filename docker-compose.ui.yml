@@ -1,0 +1,57 @@
+# Reflector UI v2 on its own — for running the new UI next to an existing
+# deployment (e.g. as a second resource in Coolify) without building or
+# starting the backend, workers, database or the old frontend.
+#
+# The UI is a static app served by nginx: it needs no Redis and no database.
+# It is built from ./ui because no image is published for it yet.
+#
+# Required:
+#   REFLECTOR_API_URL     Origin of the backend, no path. The container forwards
+#                         /v1 (HTTP + WebSocket) there, so the browser only ever
+#                         talks to the UI's own hostname and the backend needs
+#                         no CORS or UI_BASE_URL change.
+#                         Example: https://api.example.com
+#
+# Login (baked into the bundle, so they must be set BEFORE the build; in
+# Coolify mark them as build variables):
+#   VITE_OIDC_AUTHORITY   OIDC issuer URL, e.g. https://auth.example.com/application/o/reflector-v2/
+#   VITE_OIDC_CLIENT_ID   Public (PKCE) client id
+#   VITE_OIDC_SCOPE       Optional, defaults to "openid profile email"
+#   Leave both unset when the backend uses AUTH_BACKEND=password or none.
+#
+# The app is served under /v2/ ("/" redirects there). Redirect URIs to register
+# with the identity provider, for a UI at https://ui.example.com:
+#   https://ui.example.com/v2/auth/callback
+#   https://ui.example.com/v2/auth/silent-renew
+#   https://ui.example.com/v2/            (post-logout)
+#
+# When the old frontend keeps its own (confidential) client, give this UI a
+# second, public client that uses the same signing key and subject mode, and
+# list both ids on the backend: AUTH_JWT_AUDIENCE=<old client id>,<new client id>.
+# Deploy a backend that understands the list BEFORE changing that value.
+#
+# Coolify: point the domain at service "ui", port 80.
+# Plain Docker: uncomment "ports" below, then
+#   docker compose -f docker-compose.ui.yml up -d --build
+
+services:
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email}
+    restart: unless-stopped
+    environment:
+      REFLECTOR_API_URL: ${REFLECTOR_API_URL:?Set REFLECTOR_API_URL to the backend origin, e.g. https://api.example.com}
+    expose:
+      - "80"
+    # ports:
+    #   - "${UI_PORT:-3001}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/v2/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

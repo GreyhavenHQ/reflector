@@ -5,6 +5,7 @@ import { apiClient } from '@/api/client'
 import { I } from '@/components/icons'
 import { Button } from '@/components/ui/primitives'
 import { Combobox } from '@/components/ui/Combobox'
+import { useServerConfig } from '@/hooks/useServerConfig'
 import { cn } from '@/lib/utils'
 
 type Room = components['schemas']['RoomDetails']
@@ -39,6 +40,17 @@ type Props = {
 
 const NAME_RE = /^[a-z0-9-_]+$/i
 
+const PLATFORM_LABELS: Record<Room['platform'], string> = {
+  whereby: 'Whereby',
+  daily: 'Daily',
+  livekit: 'LiveKit',
+}
+
+// Used for a new room only until /v1/config answers with the server's default.
+const FALLBACK_PLATFORM: Room['platform'] = 'daily'
+
+type PlatformOption = { value: Room['platform']; label: string }
+
 const TABS = [
   { id: 'general', label: 'General' },
   { id: 'calendar', label: 'Calendar' },
@@ -53,7 +65,10 @@ export function RoomFormDialog({ room, onClose, onSave, saving }: Props) {
   const [tab, setTab] = useState<TabId>('general')
 
   const [name, setName] = useState(room?.name ?? '')
-  const [platform, setPlatform] = useState<Room['platform']>(room?.platform ?? 'whereby')
+  // null until the user picks one; a new room then follows the server default.
+  const [platformChoice, setPlatform] = useState<Room['platform'] | null>(
+    room?.platform ?? null,
+  )
   const [roomMode, setRoomMode] = useState(room?.room_mode ?? 'normal')
   const [recType, setRecType] = useState(room?.recording_type ?? 'cloud')
   const [recTrigger, setRecTrigger] = useState(
@@ -66,7 +81,10 @@ export function RoomFormDialog({ room, onClose, onSave, saving }: Props) {
 
   const [icsEnabled, setIcsEnabled] = useState(room?.ics_enabled ?? false)
   const [icsUrl, setIcsUrl] = useState(room?.ics_url ?? '')
-  const [icsFetchInterval, setIcsFetchInterval] = useState(room?.ics_fetch_interval ?? 5)
+  // Edited in minutes; the API stores seconds (minimum 60).
+  const [icsFetchInterval, setIcsFetchInterval] = useState(
+    Math.max(1, Math.round((room?.ics_fetch_interval ?? 300) / 60)),
+  )
 
   const [zulipAutoPost, setZulipAutoPost] = useState(room?.zulip_auto_post ?? false)
   const [zulipStream, setZulipStream] = useState(room?.zulip_stream ?? '')
@@ -79,18 +97,29 @@ export function RoomFormDialog({ room, onClose, onSave, saving }: Props) {
 
   const [formError, setFormError] = useState<string | null>(null)
 
-  const configQuery = useQuery({
-    queryKey: ['config'],
-    queryFn: async () => {
-      const { data, response } = await apiClient.GET('/v1/config')
-      if (!response.ok || !data) throw new Error('Config unavailable')
-      return data
-    },
-    staleTime: 5 * 60_000,
-  })
+  const configQuery = useServerConfig()
 
   const zulipEnabled = configQuery.data?.zulip_enabled ?? false
   const emailEnabled = configQuery.data?.email_enabled ?? false
+
+  const platform =
+    platformChoice ?? configQuery.data?.default_video_platform ?? FALLBACK_PLATFORM
+
+  // The server lists the platforms a room can be created on or switched to.
+  // A room already on another platform (e.g. Whereby) keeps it listed, so
+  // saving other settings does not silently move the room.
+  const selectablePlatforms = configQuery.data?.video_platforms ?? []
+  const platformOptions: PlatformOption[] = selectablePlatforms.map((value) => ({
+    value,
+    label: PLATFORM_LABELS[value],
+  }))
+  if (room && !selectablePlatforms.includes(room.platform)) {
+    const label = PLATFORM_LABELS[room.platform]
+    platformOptions.unshift({
+      value: room.platform,
+      label: configQuery.data ? `${label} (current)` : label,
+    })
+  }
 
   const visibleTabs = TABS.filter((t) => t.id !== 'share' || zulipEnabled)
   useEffect(() => {
@@ -140,7 +169,7 @@ export function RoomFormDialog({ room, onClose, onSave, saving }: Props) {
         webhook_secret: webhookSecret,
         ics_url: icsUrl || null,
         ics_enabled: icsEnabled,
-        ics_fetch_interval: icsFetchInterval,
+        ics_fetch_interval: icsFetchInterval * 60,
         email_transcript_to: emailTranscriptTo || null,
       })
     } catch (err) {
@@ -224,6 +253,8 @@ export function RoomFormDialog({ room, onClose, onSave, saving }: Props) {
                 isEdit={isEdit}
                 platform={platform}
                 setPlatform={setPlatform}
+                platformOptions={platformOptions}
+                platformsLoaded={!!configQuery.data}
                 isLocked={isLocked}
                 setIsLocked={setIsLocked}
                 roomMode={roomMode}
@@ -392,6 +423,8 @@ type GeneralTabProps = {
   isEdit: boolean
   platform: Room['platform']
   setPlatform: (v: Room['platform']) => void
+  platformOptions: PlatformOption[]
+  platformsLoaded: boolean
   isLocked: boolean
   setIsLocked: (v: boolean) => void
   roomMode: string
@@ -441,9 +474,16 @@ function GeneralTab(p: GeneralTabProps) {
           value={p.platform}
           onChange={(e) => p.setPlatform(e.target.value as Room['platform'])}
         >
-          <option value="whereby">Whereby</option>
-          <option value="daily">Daily</option>
-          <option value="livekit">LiveKit</option>
+          {p.platformOptions.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+          {p.platformOptions.length === 0 && (
+            <option value={p.platform} disabled>
+              {p.platformsLoaded ? 'No video platform configured' : 'Loading…'}
+            </option>
+          )}
         </select>
       </FormField>
 

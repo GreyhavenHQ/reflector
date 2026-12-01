@@ -19,11 +19,10 @@ const API_TO_UI: Record<Transcript['status'], UiStatus> = {
 type Props = {
   transcript: Transcript
   canEdit: boolean
-  canDownload: boolean
   onRename: (next: string) => Promise<void> | void
   onCopyMarkdown: () => void
   onOpenShare: () => void
-  onDownloadZip: () => void
+  onOpenDownloads: () => void
   onDelete: () => void
   onToggleVideo?: (() => void) | null
   videoOpen?: boolean
@@ -33,11 +32,10 @@ type Props = {
 export function TranscriptHeader({
   transcript,
   canEdit,
-  canDownload,
   onRename,
   onCopyMarkdown,
   onOpenShare,
-  onDownloadZip,
+  onOpenDownloads,
   onDelete,
   onToggleVideo,
   videoOpen,
@@ -127,9 +125,10 @@ export function TranscriptHeader({
           variant="outline"
           size="sm"
           onClick={onToggleVideo}
-          title={videoOpen ? 'Hide video' : 'Show video'}
+          aria-pressed={!!videoOpen}
+          title="Video recording"
         >
-          {I.FileAudio(13)} {videoOpen ? 'Hide video' : 'Video'}
+          {I.FileAudio(13)} Video
         </Button>
       )}
 
@@ -140,14 +139,19 @@ export function TranscriptHeader({
       )}
 
       {readOnly ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onCopyMarkdown}
-          title="Copy transcript as markdown"
-        >
-          {I.Copy(13)} Copy
-        </Button>
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onCopyMarkdown}
+            title="Copy transcript as markdown"
+          >
+            {I.Copy(13)} Copy
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onOpenDownloads} title="Downloads">
+            {I.Download(13)} Downloads
+          </Button>
+        </>
       ) : (
         <RowMenuTrigger
           items={[
@@ -163,10 +167,9 @@ export function TranscriptHeader({
               onClick: onCopyMarkdown,
             },
             {
-              label: 'Download ZIP',
+              label: 'Downloads…',
               icon: I.Download(14),
-              onClick: onDownloadZip,
-              disabled: !canDownload,
+              onClick: onOpenDownloads,
             },
             { separator: true as const },
             {

@@ -476,6 +476,7 @@ By default, authentication is disabled (`AUTH_BACKEND=none`, `FEATURE_REQUIRE_LO
    AUTH_BACKEND=jwt
    AUTH_JWT_AUDIENCE=your-client-id
    ```
+   `AUTH_JWT_AUDIENCE` also accepts several client ids separated by commas (`id-one,id-two`), for when two frontends sign users in through different OIDC clients. The clients must use the same signing key and subject mode so a person is the same Reflector user through either.
 4. Update `www/.env`:
    ```env
    FEATURE_REQUIRE_LOGIN=true

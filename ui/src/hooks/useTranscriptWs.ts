@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { PASSWORD_TOKEN_KEY } from '@/api/client'
+import { getPasswordToken } from '@/api/client'
 import type { components } from '@/api/schema'
 import {
   participantsKey,
@@ -20,7 +20,7 @@ function getReconnectDelayMs(retryIndex: number) {
 
 function getToken(): string | null {
   try {
-    const stored = sessionStorage.getItem(PASSWORD_TOKEN_KEY)
+    const stored = getPasswordToken()
     if (stored) return stored
   } catch {
     // ignore

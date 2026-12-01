@@ -44,7 +44,7 @@ async def test_transcript_upload_file(
 
     HatchetClientManager.start_workflow.assert_called_once_with(
         "FilePipeline",
-        {"transcript_id": tid},
+        {"transcript_id": tid, "room_id": None},
         additional_metadata={"transcript_id": tid},
     )
 

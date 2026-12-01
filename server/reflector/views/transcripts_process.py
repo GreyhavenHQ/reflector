@@ -5,6 +5,8 @@ from pydantic import BaseModel
 
 import reflector.auth as auth
 from reflector.db.transcripts import transcripts_controller
+from reflector.hatchet.broadcast import set_status_and_broadcast
+from reflector.logger import logger
 from reflector.services.transcript_process import (
     ProcessError,
     ValidationAlreadyScheduled,
@@ -53,4 +55,8 @@ async def transcript_process(
         raise HTTPException(status_code=500, detail=config.detail)
     else:
         await dispatch_transcript_processing(config, force=True)
+        # Report "processing" as soon as the run is queued. The pipeline sets the
+        # same status in its first task, but that only runs once a worker picks
+        # the job up, which left the UI on the old status for several seconds.
+        await set_status_and_broadcast(transcript_id, "processing", logger=logger)
         return ProcessStatus(status="ok")

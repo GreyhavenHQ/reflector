@@ -854,3 +854,85 @@ async def test_search_exclude_deleted_by_default(authenticated_client, client):
     assert response.status_code == 200
     ids = [r["id"] for r in response.json()["results"]]
     assert tid not in ids
+
+
+async def _make_room(name: str, user_id: str, is_shared: bool = False):
+    return await rooms_controller.add(
+        name=name,
+        user_id=user_id,
+        zulip_auto_post=False,
+        zulip_stream="",
+        zulip_topic="",
+        is_locked=False,
+        room_mode="normal",
+        recording_type="cloud",
+        recording_trigger="automatic-2nd-participant",
+        is_shared=is_shared,
+    )
+
+
+@pytest.mark.asyncio
+async def test_transcript_create_in_own_room(authenticated_client, client):
+    room = await _make_room("own-room", user_id="randomuserid")
+
+    response = await client.post(
+        "/transcripts",
+        json={"name": "in a room", "source_kind": "file", "room_id": room.id},
+    )
+    assert response.status_code == 200
+    assert response.json()["room_id"] == room.id
+    assert response.json()["source_kind"] == "file"
+
+    tid = response.json()["id"]
+    response = await client.get(f"/transcripts/{tid}")
+    assert response.json()["room_id"] == room.id
+    assert response.json()["room_name"] == "own-room"
+
+    response = await client.get("/transcripts", params={"room_id": room.id})
+    assert [item["id"] for item in response.json()["items"]] == [tid]
+
+
+@pytest.mark.asyncio
+async def test_transcript_create_in_shared_room_of_another_user(
+    authenticated_client, client
+):
+    room = await _make_room("team-room", user_id="someone-else", is_shared=True)
+
+    response = await client.post(
+        "/transcripts", json={"name": "shared", "room_id": room.id}
+    )
+    assert response.status_code == 200
+    assert response.json()["room_id"] == room.id
+
+
+@pytest.mark.asyncio
+async def test_transcript_create_in_private_room_of_another_user_is_rejected(
+    authenticated_client, client
+):
+    room = await _make_room("their-room", user_id="someone-else")
+
+    response = await client.post(
+        "/transcripts", json={"name": "nope", "room_id": room.id}
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Room not found"
+
+
+@pytest.mark.asyncio
+async def test_transcript_create_in_unknown_room_is_rejected(
+    authenticated_client, client
+):
+    response = await client.post(
+        "/transcripts", json={"name": "nope", "room_id": "does-not-exist"}
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_transcript_create_without_room_is_unchanged(
+    authenticated_client, client
+):
+    for body in ({"name": "plain"}, {"name": "plain", "room_id": None}):
+        response = await client.post("/transcripts", json=body)
+        assert response.status_code == 200
+        assert response.json()["room_id"] is None

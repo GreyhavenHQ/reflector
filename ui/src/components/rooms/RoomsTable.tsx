@@ -1,7 +1,11 @@
 import { type ReactNode } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { apiClient } from '@/api/client'
 import type { components } from '@/api/schema'
 import { I } from '@/components/icons'
 import { Button, RowMenuTrigger, StatusDot } from '@/components/ui/primitives'
+import { extractDetail, messageFor } from '@/lib/apiErrors'
 
 type Room = components['schemas']['RoomDetails']
 
@@ -92,6 +96,33 @@ type RoomRowProps = {
 
 function RoomRow({ room, onEdit, onDelete, onCopy, copied }: RoomRowProps) {
   const recording = recordingLabel(room.recording_type, room.recording_trigger)
+
+  // Fetches the room's calendar now instead of waiting for the next
+  // scheduled sync. Only the room owner may do this.
+  const syncCalendar = useMutation({
+    mutationFn: async () => {
+      const { data, response, error } = await apiClient.POST(
+        '/v1/rooms/{room_name}/ics/sync',
+        { params: { path: { room_name: room.name } } },
+      )
+      if (!response.ok || !data) {
+        throw Object.assign(new Error('Calendar sync failed'), {
+          detail: extractDetail(error),
+        })
+      }
+      return data
+    },
+    onSuccess: (result) => {
+      if (result.status === 'unchanged') {
+        toast.info('Calendar is already up to date')
+      } else {
+        toast.success(
+          `Calendar synced: ${result.events_found} event${result.events_found === 1 ? '' : 's'} for this room`,
+        )
+      }
+    },
+    onError: (err) => toast.error(messageFor(err, 'Calendar sync failed')),
+  })
   return (
     <div className="rf-row grid grid-cols-[auto_1fr_auto] items-center gap-x-[18px] px-5 py-3.5 border-b border-border cursor-pointer relative">
       <div className="flex items-center gap-2.5 shrink-0">
@@ -175,7 +206,12 @@ function RoomRow({ room, onEdit, onDelete, onCopy, copied }: RoomRowProps) {
               variant="ghost"
               size="iconSm"
               title="Force calendar sync"
-              onClick={(e) => e.stopPropagation()}
+              disabled={syncCalendar.isPending}
+              className="disabled:opacity-50 disabled:pointer-events-none"
+              onClick={(e) => {
+                e.stopPropagation()
+                syncCalendar.mutate()
+              }}
             >
               <CalendarSyncIcon size={14} />
             </Button>

@@ -6,11 +6,14 @@ import {
   type Meeting,
   type RoomDetails,
 } from '@/hooks/useRoomMeetings'
+import { useMeetingConsent } from '@/hooks/useMeetingConsent'
+import { RecordingConsentOverlay } from './RecordingConsent'
 import { RoomError, RoomLoading } from './roomChrome'
 
 // The <whereby-embed> web component registers itself when
 // @whereby.com/browser-sdk/embed is imported. Use Whereby's host_room_url
-// when present (owner-ish experience), otherwise fall back to room_url.
+// when present, otherwise room_url: the backend only sends the host link to
+// the room owner (or anyone in a shared room).
 declare global {
   namespace JSX {
     interface IntrinsicElements {
@@ -28,7 +31,7 @@ type Props = {
   room: RoomDetails
 }
 
-export function WherebyRoom({ roomName, meeting, room: _room }: Props) {
+export function WherebyRoom({ roomName, meeting, room }: Props) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const join = useRoomJoinMeeting()
@@ -36,6 +39,11 @@ export function WherebyRoom({ roomName, meeting, room: _room }: Props) {
   const [joined, setJoined] = useState<Meeting | null>(null)
   const [error, setError] = useState<string | null>(null)
   const embedRef = useRef<HTMLElement>(null)
+  const consent = useMeetingConsent({
+    meetingId: meeting.id,
+    recordingType: meeting.recording_type,
+    skipConsent: room.skip_consent,
+  })
 
   // Lazy-load the Whereby browser SDK so the <whereby-embed> custom
   // element gets registered. Dynamic import keeps it out of the main
@@ -103,6 +111,7 @@ export function WherebyRoom({ roomName, meeting, room: _room }: Props) {
         room={url}
         style={{ width: '100%', height: '100%' }}
       />
+      <RecordingConsentOverlay consent={consent} />
     </div>
   )
 }

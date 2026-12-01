@@ -75,6 +75,8 @@ export default function App() {
                   </RequireAuth>
                 }
               />
+              {/* v1 had a page here; in v2 a new transcript starts from a dialog. */}
+              <Route path="/transcripts/new" element={<Navigate to="/browse" replace />} />
               <Route
                 path="/transcripts/:id"
                 element={

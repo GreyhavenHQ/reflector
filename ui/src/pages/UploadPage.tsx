@@ -311,7 +311,7 @@ function uploadChunk({
 
 function getBearerToken(): string | null {
   // Match the auth middleware: prefer OIDC access token, fall back to
-  // sessionStorage password token. Inline here because XHR doesn't go
+  // password token. Inline here because XHR doesn't go
   // through the openapi-fetch middleware chain.
   try {
     for (let i = 0; i < sessionStorage.length; i++) {

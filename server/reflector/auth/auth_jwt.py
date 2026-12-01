@@ -17,9 +17,23 @@ from reflector.utils import generate_uuid4
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token", auto_error=False)
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
+
+def parse_jwt_audiences(value: str | None) -> list[str] | None:
+    """Split `AUTH_JWT_AUDIENCE` into the client ids it lists.
+
+    The setting holds one client id, or several separated by commas when more
+    than one OIDC client signs users in (for example two frontends). A token is
+    accepted when its `aud` is any of them.
+    """
+    if not value:
+        return None
+    audiences = [audience.strip() for audience in value.split(",")]
+    return [audience for audience in audiences if audience] or None
+
+
 jwt_public_key = open(f"reflector/auth/jwt/keys/{settings.AUTH_JWT_PUBLIC_KEY}").read()
 jwt_algorithm = settings.AUTH_JWT_ALGORITHM
-jwt_audience = settings.AUTH_JWT_AUDIENCE
+jwt_audience = parse_jwt_audiences(settings.AUTH_JWT_AUDIENCE)
 
 
 class JWTException(Exception):

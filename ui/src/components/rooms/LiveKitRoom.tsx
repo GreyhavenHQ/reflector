@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   LiveKitRoom as LKRoom,
@@ -14,6 +14,8 @@ import {
   type Meeting,
   type RoomDetails,
 } from '@/hooks/useRoomMeetings'
+import { useMeetingConsent } from '@/hooks/useMeetingConsent'
+import { RecordingConsentOverlay } from './RecordingConsent'
 import { RoomError, RoomLoading } from './roomChrome'
 
 type Props = {
@@ -21,6 +23,19 @@ type Props = {
   meeting: Meeting
   room: RoomDetails
 }
+
+// LiveKit's `DisconnectReason` values. `livekit-client` is only a transitive
+// dependency of the components package, so its enum cannot be imported here.
+const DISCONNECT_CLIENT_INITIATED = 1
+const DISCONNECT_MESSAGES: Record<number, string> = {
+  2: 'You joined this meeting from another tab or device.',
+  3: 'The meeting server is restarting. Try again in a moment.',
+  4: 'You were removed from the meeting.',
+  5: 'The meeting has ended.',
+  10: 'The meeting has ended.',
+}
+const CONNECTION_LOST_MESSAGE =
+  'The connection to the meeting was lost. Check your network and try again.'
 
 /**
  * Parse the `room_url` returned by the backend. It arrives shaped like
@@ -45,13 +60,21 @@ function parseLiveKitUrl(roomUrl: string): {
   }
 }
 
-export function LiveKitRoom({ roomName, meeting, room: _room }: Props) {
+export function LiveKitRoom({ roomName, meeting, room }: Props) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const join = useRoomJoinMeeting()
   const [userChoices, setUserChoices] = useState<LocalUserChoices | null>(null)
   const [joined, setJoined] = useState<Meeting | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Set when the call ends for any reason other than the user leaving.
+  const [dropped, setDropped] = useState<string | null>(null)
+  const droppedRef = useRef(false)
+  const consent = useMeetingConsent({
+    meetingId: meeting.id,
+    recordingType: meeting.recording_type,
+    skipConsent: room.skip_consent,
+  })
 
   const storageKey = `livekit-username-${roomName}`
   const defaultUsername = (() => {
@@ -101,12 +124,42 @@ export function LiveKitRoom({ roomName, meeting, room: _room }: Props) {
     [storageKey],
   )
 
-  const handleDisconnected = useCallback(() => {
-    navigate('/browse')
-  }, [navigate])
+  const handleDisconnected = useCallback(
+    (reason?: number) => {
+      if (droppedRef.current) return
+      if (reason === DISCONNECT_CLIENT_INITIATED) {
+        navigate('/browse')
+        return
+      }
+      // Dropped, kicked or never connected: say so instead of leaving the page.
+      droppedRef.current = true
+      setDropped(
+        (reason !== undefined && DISCONNECT_MESSAGES[reason]) || CONNECTION_LOST_MESSAGE,
+      )
+    },
+    [navigate],
+  )
+
+  const handleRetry = useCallback(() => {
+    // Back to the device screen; submitting it asks the backend for a new token.
+    droppedRef.current = false
+    setDropped(null)
+    setJoined(null)
+    setUserChoices(null)
+  }, [])
 
   if (error) {
     return <RoomError message={error} onLeave={() => navigate('/browse')} />
+  }
+
+  if (dropped) {
+    return (
+      <RoomError
+        message={dropped}
+        onRetry={handleRetry}
+        onLeave={() => navigate('/browse')}
+      />
+    )
   }
 
   if (!userChoices) {
@@ -158,6 +211,7 @@ export function LiveKitRoom({ roomName, meeting, room: _room }: Props) {
         <VideoConference />
         <RoomAudioRenderer />
       </LKRoom>
+      <RecordingConsentOverlay consent={consent} />
     </div>
   )
 }

@@ -17,6 +17,7 @@ import { AudioPlayer } from '@/components/transcript/AudioPlayer'
 import { TopicsList } from '@/components/transcript/TopicsList'
 import { SummaryTranslationTabs } from '@/components/transcript/SummaryTranslationTabs'
 import { VideoPanel } from '@/components/transcript/VideoPanel'
+import { DownloadsDialog } from '@/components/transcript/DownloadsDialog'
 import { ShareDialog } from '@/components/transcript/ShareDialog'
 import { useAuth } from '@/auth/AuthContext'
 import { useRooms } from '@/hooks/useRooms'
@@ -53,6 +54,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
   } | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
   const [videoOpen, setVideoOpen] = useState(false)
+  const [downloadsOpen, setDownloadsOpen] = useState(false)
 
   const transcriptQuery = useTranscript(id)
   const transcript = transcriptQuery.data
@@ -169,29 +171,6 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
     }
   }
 
-  const handleDownloadZip = async () => {
-    if (!id) return
-    try {
-      const token = sessionStorage.getItem('reflector.password_token') || bearerFromOidc()
-      const headers: Record<string, string> = token
-        ? { Authorization: `Bearer ${token}` }
-        : {}
-      const res = await fetch(`/v1/transcripts/${id}/download/zip`, { headers })
-      if (!res.ok) throw new Error(`Download failed (${res.status})`)
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `transcript_${id.slice(0, 8)}.zip`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Download failed')
-    }
-  }
-
   const handleDelete = async () => {
     try {
       await softDelete.mutateAsync()
@@ -235,8 +214,9 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
     .map((t) => t.timestamp ?? 0)
     .filter((s) => s > 0)
 
-  const showVideo =
-    transcript.has_cloud_video && isTerminal && !!user?.sub && canEdit
+  // Any signed-in viewer who can open the transcript can watch the recording;
+  // the backend checks access when it signs the video URL.
+  const showVideo = transcript.has_cloud_video && isTerminal && !!user?.sub
 
   const body = (
     <>
@@ -245,11 +225,10 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
           <TranscriptHeader
             transcript={transcript}
             canEdit={canEdit}
-            canDownload={canEdit}
             onRename={handleRename}
             onCopyMarkdown={handleCopyMarkdown}
             onOpenShare={() => setShareOpen(true)}
-            onDownloadZip={handleDownloadZip}
+            onOpenDownloads={() => setDownloadsOpen(true)}
             onDelete={() => setConfirmDelete(true)}
             onToggleVideo={
               showVideo ? () => setVideoOpen((v) => !v) : null
@@ -262,7 +241,14 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
           </div>
         </div>
 
-        {videoOpen && <VideoPanel transcriptId={transcript.id} enabled={showVideo} />}
+        {videoOpen && showVideo && (
+          <VideoPanel
+            transcriptId={transcript.id}
+            duration={transcript.cloud_video_duration}
+            sourceLanguage={transcript.source_language}
+            onClose={() => setVideoOpen(false)}
+          />
+        )}
 
         {status === 'error' && <ErrorBanner message={null} />}
 
@@ -347,6 +333,13 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
         />
       )}
 
+      {downloadsOpen && (
+        <DownloadsDialog
+          transcriptId={transcript.id}
+          onClose={() => setDownloadsOpen(false)}
+        />
+      )}
+
       {!anonymous && confirmDelete && (
         <ConfirmDialog
           title="Move to trash?"
@@ -381,24 +374,4 @@ function Navigate() {
       Missing transcript id.
     </div>
   )
-}
-
-function bearerFromOidc(): string | null {
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i)
-      if (!k?.startsWith('oidc.user:')) continue
-      const raw = sessionStorage.getItem(k)
-      if (!raw) continue
-      try {
-        const parsed = JSON.parse(raw) as { access_token?: string }
-        if (parsed?.access_token) return parsed.access_token
-      } catch {
-        continue
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null
 }

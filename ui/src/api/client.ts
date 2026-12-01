@@ -9,13 +9,15 @@ export function setOidcAccessTokenGetter(getter: (() => string | null) | null) {
   oidcAccessTokenGetter = getter
 }
 
+// Kept in localStorage so every tab shares the session: rooms open in a new
+// tab, which would otherwise start logged out.
 export function setPasswordToken(token: string | null) {
-  if (token) sessionStorage.setItem(PASSWORD_TOKEN_KEY, token)
-  else sessionStorage.removeItem(PASSWORD_TOKEN_KEY)
+  if (token) localStorage.setItem(PASSWORD_TOKEN_KEY, token)
+  else localStorage.removeItem(PASSWORD_TOKEN_KEY)
 }
 
 export function getPasswordToken() {
-  return sessionStorage.getItem(PASSWORD_TOKEN_KEY)
+  return localStorage.getItem(PASSWORD_TOKEN_KEY)
 }
 
 const authMiddleware: Middleware = {

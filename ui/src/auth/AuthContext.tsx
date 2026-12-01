@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 
-export type AuthMode = 'oidc' | 'password'
+// 'none': the server runs without authentication (AUTH_BACKEND=none).
+export type AuthMode = 'oidc' | 'password' | 'none'
 
 export type AuthUser = {
   email?: string | null

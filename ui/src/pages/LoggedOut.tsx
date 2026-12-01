@@ -13,6 +13,7 @@ export function LoggedOutPage() {
 
   const handleSignIn = () => {
     if (mode === 'oidc') loginWithOidc()
+    else if (mode === 'none') navigate('/browse')
     else navigate('/login')
   }
 

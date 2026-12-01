@@ -50,19 +50,18 @@ function statusIconFor(apiStatus: ApiStatus): { node: ReactNode; colorClass: str
 
 function buildRowMenu(
   t: TranscriptRowData,
+  onSelect?: (id: string) => void,
   onDelete?: (t: TranscriptRowData) => void,
   onReprocess?: (id: string) => void,
 ) {
-  const apiStatus = STATUS_MAP[t.status] ?? 'idle'
-  const canReprocess = apiStatus === 'ended' || apiStatus === 'error'
   return [
-    { label: 'Open', icon: I.ExternalLink(14) },
-    { label: 'Rename', icon: I.Edit(14) },
+    { label: 'Open', icon: I.ExternalLink(14), onClick: () => onSelect?.(t.id) },
     { separator: true as const },
     {
+      // Offered in every state, so a transcript stuck in processing can be
+      // restarted; the server answers "already scheduled" when a run is live.
       label: 'Reprocess',
       icon: I.Refresh(14),
-      disabled: !canReprocess,
       onClick: () => onReprocess?.(t.id),
     },
     { separator: true as const },
@@ -194,7 +193,7 @@ export function TranscriptRow({
         )}
       </span>
 
-      <RowMenuTrigger items={buildRowMenu(t, onDelete, onReprocess)} />
+      <RowMenuTrigger items={buildRowMenu(t, onSelect, onDelete, onReprocess)} />
     </div>
   )
 }

@@ -36,7 +36,7 @@ The SPA auto-detects the backend's auth backend:
 
 - **JWT (OIDC/SSO via Authentik):** set `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID`. The app does the Authorization Code + PKCE flow; Authentik hosts the login page. Register a **Public** OAuth client whose redirect URI is `https://<your-domain>/v2/auth/callback`. No client secret is baked into the bundle.
 - **Password:** leave the OIDC env vars blank. The app shows an in-page email/password form that posts to `/v1/auth/login` and stores the returned JWT in `sessionStorage`.
-- **None:** backend returns a fake user for every request; the SPA treats that as authenticated.
+- **None:** when the backend runs with `AUTH_BACKEND=none`, `GET /v1/config` reports it and the SPA opens every page without a login. Requests are anonymous, so features that need a user (API keys, room ownership) are not meaningful in this mode.
 
 ## Deployment (selfhosted)
 
@@ -51,21 +51,19 @@ docker compose -f docker-compose.selfhosted.yml build ui
 docker compose -f docker-compose.selfhosted.yml up -d ui
 ```
 
-## Pages shipped in this pass
+## Pages
 
-- `/` — Home / Create new transcript (single-form shipping variant)
-- `/browse` — transcript list with FTS search, source/room/trash filters, pagination
+- `/browse` — transcript list with FTS search, source/room/trash filters, pagination (`/` redirects here)
+- `/transcripts/:id` — transcript detail and playback; `/transcripts/:id/upload` and `/transcripts/:id/record` create content
+- `/shared/:id` — public share view (no login)
 - `/rooms` — rooms list, create, edit, delete
+- `/:roomName` and `/:roomName/:meetingId` — join a meeting (Daily, LiveKit, Whereby), open to guests
+- `/settings/api-keys` — API keys
 - `/welcome` — logged-out landing (OIDC mode)
 - `/login` — password login form (password mode)
-- `/auth/callback` — OIDC redirect target
+- `/auth/callback`, `/auth/silent-renew` — OIDC redirect targets
 
-Not yet ported:
-- Transcript detail / playback
-- Meeting / live join
-- Settings, API keys
-- Tags sidebar (backend model doesn't exist yet)
-- Progress streaming over WebSocket
+What is still missing compared to `www` is tracked in [`vibedocs/TODO/uiv2-gap-closure.md`](../vibedocs/TODO/uiv2-gap-closure.md).
 
 ## Directory map
 

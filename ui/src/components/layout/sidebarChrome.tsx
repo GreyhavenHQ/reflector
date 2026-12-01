@@ -84,11 +84,12 @@ export function UserChip({
 }: {
   user: { name?: string | null; email?: string | null } | null | undefined
 }) {
-  const { logout } = useAuth()
+  const { logout, mode } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
-  const displayName = user?.name || user?.email || 'Signed in'
+  const displayName =
+    user?.name || user?.email || (mode === 'none' ? 'Anonymous' : 'Signed in')
 
   useEffect(() => {
     if (!open) return
@@ -126,16 +127,20 @@ export function UserChip({
               navigate('/settings')
             }}
           />
-          <div className="h-px bg-border mx-0.5 my-1" />
-          <MenuRow
-            icon={I.ExternalLink(14)}
-            label="Log out"
-            danger
-            onClick={() => {
-              setOpen(false)
-              void logout()
-            }}
-          />
+          {mode !== 'none' && (
+            <>
+              <div className="h-px bg-border mx-0.5 my-1" />
+              <MenuRow
+                icon={I.ExternalLink(14)}
+                label="Log out"
+                danger
+                onClick={() => {
+                  setOpen(false)
+                  void logout()
+                }}
+              />
+            </>
+          )}
         </div>
       )}
       <button

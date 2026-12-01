@@ -4,14 +4,24 @@ import {
   useAuth as useOidcAuth,
 } from 'react-oidc-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiClient, getPasswordToken, setPasswordToken, setOidcAccessTokenGetter } from '@/api/client'
+import {
+  apiClient,
+  getPasswordToken,
+  PASSWORD_TOKEN_KEY,
+  setPasswordToken,
+  setOidcAccessTokenGetter,
+} from '@/api/client'
 import { AuthContext, type AuthContextValue, type AuthUser } from './AuthContext'
+import { useServerConfig } from '@/hooks/useServerConfig'
 import { buildOidcConfig, oidcEnabled } from './oidcConfig'
 
-function useMeQuery(tokenKey: string | null | undefined) {
+// `identityKey` names who is signed in. It must stay the same when only the
+// access token is renewed: a new key drops the cached user, which reports
+// "loading" and makes RequireAuth unmount the page mid-session.
+function useMeQuery(identityKey: string | null | undefined) {
   return useQuery<AuthUser>({
-    queryKey: ['auth', 'me', tokenKey ?? 'anon'],
-    enabled: !!tokenKey,
+    queryKey: ['auth', 'me', identityKey ?? 'anon'],
+    enabled: !!identityKey,
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/v1/me')
       if (error || !response.ok) {
@@ -28,6 +38,15 @@ function PasswordAuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [token, setToken] = useState<string | null>(() => getPasswordToken())
   const meQuery = useMeQuery(token)
+
+  // Follow logins and logouts made in other tabs.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PASSWORD_TOKEN_KEY) setToken(e.newValue)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const loginWithPassword = useCallback(
     async (email: string, password: string) => {
@@ -88,7 +107,7 @@ function OidcAuthBridge({ children }: { children: ReactNode }) {
     return () => setOidcAccessTokenGetter(null)
   }, [accessToken])
 
-  const meQuery = useMeQuery(accessToken)
+  const meQuery = useMeQuery(accessToken ? (oidc.user?.profile.sub ?? accessToken) : null)
 
   const loginWithOidc = useCallback(() => oidc.signinRedirect(), [oidc])
   const loginWithPassword = useCallback(async () => {
@@ -116,7 +135,42 @@ function OidcAuthBridge({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+function NoAuthProvider({ children }: { children: ReactNode }) {
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      mode: 'none',
+      loading: false,
+      // Nothing to sign in to: every page is open and requests are anonymous.
+      authenticated: true,
+      user: null,
+      error: null,
+      loginWithOidc: () => undefined,
+      loginWithPassword: async () => {
+        throw new Error('Login is disabled on this server')
+      },
+      logout: async () => undefined,
+    }),
+    [],
+  )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
+  // The server decides whether there is any login at all, so wait for its
+  // answer before mounting pages that would otherwise redirect to sign-in.
+  // If it cannot be reached, fall back to the build-time auth mode.
+  const serverConfig = useServerConfig()
+  if (serverConfig.isPending) {
+    return (
+      <div className="h-screen grid place-items-center text-fg-muted font-sans">
+        Loading…
+      </div>
+    )
+  }
+  if (serverConfig.data?.auth_backend === 'none') {
+    return <NoAuthProvider>{children}</NoAuthProvider>
+  }
+
   const config = buildOidcConfig()
   if (!config || !oidcEnabled) {
     return <PasswordAuthProvider>{children}</PasswordAuthProvider>

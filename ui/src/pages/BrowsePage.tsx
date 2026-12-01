@@ -19,7 +19,7 @@ import { ConfirmDialog } from '@/components/browse/ConfirmDialog'
 import { apiClient } from '@/api/client'
 import { extractDetail, messageFor } from '@/lib/apiErrors'
 import { useRooms } from '@/hooks/useRooms'
-import { useTranscripts } from '@/hooks/useTranscripts'
+import { useTranscripts, type TranscriptListResult } from '@/hooks/useTranscripts'
 import type { SidebarFilter, TranscriptRowData } from '@/lib/types'
 
 const PAGE_SIZE = 20
@@ -87,8 +87,22 @@ export function BrowsePage() {
       }
       return data as { status?: string } | undefined
     },
-    onSuccess: (data) => {
+    // Show the row as processing straight away; the server confirms it below.
+    onMutate: (id) => {
+      queryClient.setQueriesData<TranscriptListResult>(
+        { queryKey: ['transcripts'] },
+        (prev) =>
+          prev && {
+            ...prev,
+            items: prev.items.map((t) =>
+              t.id === id ? { ...t, status: 'processing' as const } : t,
+            ),
+          },
+      )
+    },
+    onSuccess: (data, id) => {
       invalidateList()
+      queryClient.invalidateQueries({ queryKey: ['transcript', id] })
       if (data?.status && data.status !== 'ok') {
         // Backend returns "already-scheduled" when a run is already in flight.
         toast.info(data.status)
@@ -96,7 +110,11 @@ export function BrowsePage() {
         toast.success('Reprocessing started')
       }
     },
-    onError: (err) => toast.error(messageFor(err, 'Reprocess failed')),
+    onError: (err) => {
+      // Drop the optimistic status.
+      invalidateList()
+      toast.error(messageFor(err, 'Reprocess failed'))
+    },
   })
 
   const destroyMutation = useMutation({

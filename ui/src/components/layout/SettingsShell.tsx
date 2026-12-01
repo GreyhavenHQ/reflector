@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { NewTranscriptDialog } from '@/components/shared/NewTranscriptDialog'
 import { AppShell } from './AppShell'
 import { SettingsSidebar } from './SettingsSidebar'
 
@@ -16,8 +16,8 @@ type Props = {
  * and the UserChip consistent across the app.
  */
 export function SettingsShell({ title, crumb, children }: Props) {
-  const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
+  const [newOpen, setNewOpen] = useState(false)
 
   return (
     <AppShell
@@ -27,11 +27,12 @@ export function SettingsShell({ title, crumb, children }: Props) {
         <SettingsSidebar
           collapsed={collapsed}
           onToggle={() => setCollapsed((v) => !v)}
-          onNewRecording={() => navigate('/transcripts/new')}
+          onNewRecording={() => setNewOpen(true)}
         />
       }
     >
       {children}
+      {newOpen && <NewTranscriptDialog onClose={() => setNewOpen(false)} />}
     </AppShell>
   )
 }

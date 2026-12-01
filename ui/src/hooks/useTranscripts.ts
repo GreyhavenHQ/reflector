@@ -82,6 +82,8 @@ export type TranscriptListResult = {
 
 export type TranscriptSort = 'newest' | 'oldest' | 'longest'
 
+const ACTIVE_ROWS_POLL_MS = 5000
+
 type UseTranscriptsArgs = {
   query: string
   page: number
@@ -170,5 +172,13 @@ export function useTranscripts({
       }
     },
     placeholderData: (prev) => prev,
+    // Rows that are still being worked on change without any user action:
+    // poll while one is visible so it settles without a reload.
+    refetchInterval: (query) =>
+      query.state.data?.items.some(
+        (t) => t.status === 'processing' || t.status === 'uploading',
+      )
+        ? ACTIVE_ROWS_POLL_MS
+        : false,
   })
 }
