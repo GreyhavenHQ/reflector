@@ -30,9 +30,9 @@ async def test_ics_fetch_service_event_matching():
     event.add("location", "https://example.com/test-room")
     assert service._event_matches_room(event, room_name, room_url) is True
 
-    # Test non-matching with URL without protocol (exact matching only now)
+    # The scheme is optional: people type the link by hand
     event["location"] = "example.com/test-room"
-    assert service._event_matches_room(event, room_name, room_url) is False
+    assert service._event_matches_room(event, room_name, room_url) is True
 
     # Test matching in description
     event["location"] = "Conference Room A"
@@ -50,6 +50,161 @@ async def test_ics_fetch_service_event_matching():
 
     event["location"] = f"Room: {room_name}"
     assert service._event_matches_room(event, room_name, room_url) is False
+
+
+TEAM_ROOM_URL = "https://reflector.example.com/team"
+
+
+def _event_with(field: str, text: str) -> Event:
+    event = Event()
+    event.add("uid", "link-spelling")
+    event.add(field, text)
+    return event
+
+
+@pytest.mark.parametrize("field", ["location", "description"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Typed by hand, without the scheme.
+        "reflector.example.com/team",
+        "www.reflector.example.com/team",
+        "Join us at reflector.example.com/team.",
+        # Another scheme or a `www.` in front of the same domain.
+        "http://reflector.example.com/team",
+        "https://www.reflector.example.com/team",
+        # Slashes.
+        "https://reflector.example.com//team",
+        "reflector.example.com/team/",
+        # Wrapped by the calendar's rich text editor.
+        '<a href="http://reflector.example.com/team">Join the call</a>',
+        # Spellings that already matched.
+        "https://reflector.example.com/team",
+        "HTTPS://Reflector.Example.com/Team",
+        "https://reflector.example.com/team?foo=1",
+        "https://reflector.example.com/team#chat",
+        "Join: https://reflector.example.com/team.",
+    ],
+)
+def test_event_matching_ignores_how_the_link_is_written(field, text):
+    service = ICSFetchService()
+    event = _event_with(field, text)
+
+    assert service._event_matches_room(event, "team", TEAM_ROOM_URL) is True
+
+
+@pytest.mark.parametrize("field", ["location", "description"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Other rooms whose name starts with this room's name.
+        "https://reflector.example.com/teammates",
+        "https://reflector.example.com/team-archive",
+        "https://reflector.example.com/team_2",
+        "https://reflector.example.com/team.v2",
+        "reflector.example.com/teammates",
+        # This room's name deeper in the path is another page.
+        "https://reflector.example.com/rooms/team",
+        # Other domains.
+        "https://other.reflector.example.com/team",
+        "https://notreflector.example.com/team",
+        "https://reflector.example.com.evil.test/team",
+        "https://example.com/team",
+        # No domain at all.
+        "/team",
+        "team",
+        "Room: team",
+    ],
+)
+def test_event_matching_needs_the_exact_room_on_a_known_domain(field, text):
+    service = ICSFetchService()
+    event = _event_with(field, text)
+
+    assert service._event_matches_room(event, "team", TEAM_ROOM_URL) is False
+
+
+@pytest.mark.parametrize(
+    "room_url",
+    [
+        # UI_BASE_URL written with a trailing slash, with `www.`, or as http.
+        "https://reflector.example.com//team",
+        "https://www.reflector.example.com/team",
+        "http://reflector.example.com/team",
+        "HTTPS://Reflector.Example.com/team",
+    ],
+)
+def test_event_matching_ignores_how_the_base_url_is_written(room_url):
+    service = ICSFetchService()
+
+    for text in ("https://reflector.example.com/team", "reflector.example.com/team"):
+        event = _event_with("location", text)
+        assert service._event_matches_room(event, "team", room_url) is True
+
+    event = _event_with("location", "https://reflector.example.com/teammates")
+    assert service._event_matches_room(event, "team", room_url) is False
+
+
+def test_event_matching_keeps_the_base_path_of_an_address():
+    """A frontend served under a path (UI_BASE_PATH=/v2/) has its rooms there."""
+    service = ICSFetchService()
+    room_url = "https://old.example.com/team"
+    extra = ["https://app.example.com/v2/team"]
+
+    event = _event_with("location", "app.example.com/v2/team")
+    assert service._event_matches_room(event, "team", room_url, extra) is True
+
+    # Without the path it is a page of whatever is served at the root.
+    event = _event_with("location", "https://app.example.com/team")
+    assert service._event_matches_room(event, "team", room_url, extra) is False
+
+
+@pytest.mark.asyncio
+async def test_sync_picks_up_event_with_a_link_typed_without_scheme(monkeypatch):
+    monkeypatch.setattr(settings, "UI_BASE_URL", "https://reflector.example.com/")
+    monkeypatch.setattr(settings, "UI_EXTRA_BASE_URLS", None)
+
+    room = await rooms_controller.add(
+        name="typed-link",
+        user_id="test-user",
+        zulip_auto_post=False,
+        zulip_stream="",
+        zulip_topic="",
+        is_locked=False,
+        room_mode="normal",
+        recording_type="cloud",
+        recording_trigger="automatic-2nd-participant",
+        is_shared=False,
+        ics_url="https://calendar.example.com/typed.ics",
+        ics_enabled=True,
+    )
+
+    now = datetime.now(timezone.utc)
+    cal = Calendar()
+    for uid, location in (
+        ("typed-by-hand", f"reflector.example.com/{room.name}"),
+        ("longer-room-name", f"https://reflector.example.com/{room.name}-archive"),
+    ):
+        event = Event()
+        event.add("uid", uid)
+        event.add("summary", uid)
+        event.add("location", location)
+        event.add("dtstart", now + timedelta(hours=1))
+        event.add("dtend", now + timedelta(hours=2))
+        cal.add_component(event)
+
+    sync_service = ICSSyncService()
+    with patch.object(
+        sync_service.fetch_service, "fetch_ics", new_callable=AsyncMock
+    ) as mock_fetch:
+        mock_fetch.return_value = cal.to_ical().decode("utf-8")
+        result = await sync_service.sync_room_calendar(room)
+
+    assert result["status"] == "success"
+    assert result["total_events"] == 2
+    assert result["events_found"] == 1
+
+    events = await calendar_events_controller.get_by_room(room.id)
+    assert [e.ics_uid for e in events] == ["typed-by-hand"]
 
 
 def test_extra_room_urls_from_setting(monkeypatch):
