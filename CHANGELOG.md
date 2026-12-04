@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/GreyhavenHQ/reflector/compare/v1.0.0...v1.0.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* not matching exact url events ([#994](https://github.com/GreyhavenHQ/reflector/issues/994)) ([833cc77](https://github.com/GreyhavenHQ/reflector/commit/833cc77ed73d576f5c86b767b0a210fd31d084bc))
+
 ## [0.48.1](https://github.com/GreyhavenHQ/reflector/compare/v0.48.0...v0.48.1) (2026-11-07)
 
 
