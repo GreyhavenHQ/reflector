@@ -25,9 +25,12 @@ Example Usage:
     }
 
 Event Matching:
-    Events are matched to rooms by checking if the room's full URL appears in the
-    event's LOCATION or DESCRIPTION fields. Only events within a 25-hour window
-    (1 hour ago to 24 hours from now) are processed.
+    Events are matched to rooms by looking for a link to the room in the event's
+    LOCATION or DESCRIPTION fields. The link has to be on the frontend's domain
+    (UI_BASE_URL or one of UI_EXTRA_BASE_URLS) and name exactly this room; the
+    scheme, a leading "www." and letter case do not matter, so a link typed by
+    hand as "meet.company.com/conference-room" matches too. Only events within
+    a 25-hour window (1 hour ago to 24 hours from now) are processed.
 
 Input: ICS calendar URL (e.g., "https://calendar.google.com/calendar/ical/...")
 Output: EventData objects with structured calendar information:
@@ -47,8 +50,10 @@ Output: EventData objects with structured calendar information:
 """
 
 import hashlib
+import re
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
+from functools import lru_cache
 from typing import Sequence, TypedDict
 
 import httpx
@@ -84,6 +89,39 @@ def extra_room_urls(room_name: str) -> list[str]:
         for base in bases
         if base.strip().rstrip("/")
     ]
+
+
+_URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+_WWW_PREFIX = re.compile(r"^www\.", re.IGNORECASE)
+
+
+@lru_cache(maxsize=256)
+def room_link_pattern(room_url: str) -> re.Pattern[str] | None:
+    """Regex that finds a link to the room at `room_url` in free text.
+
+    People type room links by hand, so only the domain (with its base path, if
+    any) and the room name have to agree. Ignored on both sides: the scheme, a
+    leading `www.`, letter case and repeated or trailing slashes.
+
+    The room name must be a whole path segment right after the address:
+    `example.com/team` is not `example.com/teammates`, nor `sub.example.com/team`.
+
+    Returns None when `room_url` has no domain to anchor on.
+    """
+    bare = _WWW_PREFIX.sub("", _URL_SCHEME.sub("", room_url.strip()))
+    parts = [part for part in bare.split("/") if part]
+    if len(parts) < 2:
+        return None
+
+    return re.compile(
+        # Not in the middle of a longer host name.
+        r"(?<![\w.-])"
+        r"(?:https?://)?(?:www\.)?"
+        + "/+".join(re.escape(part) for part in parts)
+        # Not the start of a longer room name; a full stop may end a sentence.
+        + r"(?![\w%~-]|\.\w)",
+        re.IGNORECASE,
+    )
 
 
 class SyncStatus(str, Enum):
@@ -190,18 +228,12 @@ class ICSFetchService:
     ) -> bool:
         location = str(event.get("LOCATION", ""))
         description = str(event.get("DESCRIPTION", ""))
+        text_to_check = f"{location} {description}"
 
-        # Only match full room URL
-        # XXX leaved here as a patterns, to later be extended with tinyurl or such too
-        patterns = [
-            room_url,
-            *extra_room_urls,
-        ]
-
-        # Check location and description for patterns
-        text_to_check = f"{location} {description}".lower()
-        for pattern in patterns:
-            if pattern.lower() in text_to_check:
+        # XXX kept as a list of addresses, to later be extended with tinyurl or such too
+        for url in (room_url, *extra_room_urls):
+            pattern = room_link_pattern(url)
+            if pattern and pattern.search(text_to_check):
                 return True
 
         return False
