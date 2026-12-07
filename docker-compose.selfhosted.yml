@@ -138,7 +138,7 @@ services:
       args:
         VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
         VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
-        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email offline_access}
     image: monadicalsas/reflector-ui:latest
     restart: unless-stopped
     environment:

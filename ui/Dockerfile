@@ -10,7 +10,7 @@ COPY . .
 # Vite bakes VITE_* env vars into the bundle at build time.
 ARG VITE_OIDC_AUTHORITY=
 ARG VITE_OIDC_CLIENT_ID=
-ARG VITE_OIDC_SCOPE=openid profile email
+ARG VITE_OIDC_SCOPE="openid profile email offline_access"
 ENV VITE_OIDC_AUTHORITY=$VITE_OIDC_AUTHORITY \
     VITE_OIDC_CLIENT_ID=$VITE_OIDC_CLIENT_ID \
     VITE_OIDC_SCOPE=$VITE_OIDC_SCOPE

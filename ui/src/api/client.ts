@@ -25,9 +25,34 @@ export function getAccessToken(): string | null {
   return oidcAccessTokenGetter?.() ?? getPasswordToken()
 }
 
+// Set in OIDC mode. Gives a token that is still valid, renewing the session
+// first when the current one has run out.
+let freshAccessTokenProvider: (() => Promise<string | null>) | null = null
+export function setFreshAccessTokenProvider(
+  provider: (() => Promise<string | null>) | null,
+) {
+  freshAccessTokenProvider = provider
+}
+
+/**
+ * The token for a request that is about to be sent. Prefer this over
+ * `getAccessToken`, which returns whatever token is at hand, expired or not.
+ */
+export async function getFreshAccessToken(): Promise<string | null> {
+  if (freshAccessTokenProvider) {
+    try {
+      const token = await freshAccessTokenProvider()
+      if (token) return token
+    } catch {
+      // Fall back to the token at hand.
+    }
+  }
+  return getAccessToken()
+}
+
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
-    const token = getAccessToken()
+    const token = await getFreshAccessToken()
     if (token) request.headers.set('Authorization', `Bearer ${token}`)
     return request
   },

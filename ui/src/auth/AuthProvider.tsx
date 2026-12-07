@@ -13,7 +13,7 @@ import {
 } from '@/api/client'
 import { AuthContext, type AuthContextValue, type AuthUser } from './AuthContext'
 import { useServerConfig } from '@/hooks/useServerConfig'
-import { buildOidcConfig, oidcEnabled } from './oidcConfig'
+import { getOidcUserManager, onSigninCallback } from './oidcConfig'
 
 // `identityKey` names who is signed in. It must stay the same when only the
 // access token is renewed: a new key drops the cached user, which reports
@@ -109,6 +109,16 @@ function OidcAuthBridge({ children }: { children: ReactNode }) {
 
   const meQuery = useMeQuery(accessToken ? (oidc.user?.profile.sub ?? accessToken) : null)
 
+  // The user is cached per person, not per token. If the server refused an
+  // earlier token ("no user"), ask again once a new one arrives.
+  const refetchMe = meQuery.refetch
+  const rejected = meQuery.data === null
+  useEffect(() => {
+    if (accessToken && rejected) void refetchMe()
+    // Only a new token is a reason to ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken])
+
   const loginWithOidc = useCallback(() => oidc.signinRedirect(), [oidc])
   const loginWithPassword = useCallback(async () => {
     throw new Error('Password login is disabled in OIDC mode')
@@ -171,12 +181,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return <NoAuthProvider>{children}</NoAuthProvider>
   }
 
-  const config = buildOidcConfig()
-  if (!config || !oidcEnabled) {
+  const userManager = getOidcUserManager()
+  if (!userManager) {
     return <PasswordAuthProvider>{children}</PasswordAuthProvider>
   }
   return (
-    <OidcAuthProvider {...config}>
+    <OidcAuthProvider userManager={userManager} onSigninCallback={onSigninCallback}>
       <OidcAuthBridge>{children}</OidcAuthBridge>
     </OidcAuthProvider>
   )

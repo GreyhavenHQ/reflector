@@ -70,7 +70,6 @@ export default function App() {
               <Route path="/login" element={<LoginForm />} />
               <Route path="/welcome" element={<LoggedOutPage />} />
               <Route path="/auth/callback" element={<AuthCallbackPage />} />
-              <Route path="/auth/silent-renew" element={<AuthCallbackPage />} />
               <Route path="/" element={<Navigate to="/browse" replace />} />
               <Route
                 path="/browse"

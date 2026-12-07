@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { getAccessToken } from '@/api/client'
+import { getFreshAccessToken } from '@/api/client'
 import type { operations } from '@/api/schema'
 import { useAuth } from '@/auth/AuthContext'
 import { transcriptKey } from './useTranscript'
@@ -48,14 +48,15 @@ export function useUserEvents() {
 
     const reconnectIn = (delayMs: number) => {
       window.clearTimeout(reconnectTimer)
-      reconnectTimer = window.setTimeout(connect, delayMs)
+      reconnectTimer = window.setTimeout(() => void connect(), delayMs)
     }
 
-    const connect = () => {
+    const connect = async () => {
       if (!alive) return
-      // Read the token on every attempt: it is renewed during a session, and
+      // Ask for a token on every attempt: it is renewed during a session, and
       // the backend only checks it when the connection opens.
-      const token = getAccessToken()
+      const token = await getFreshAccessToken()
+      if (!alive) return
       if (!token) {
         reconnectIn(TOKEN_WAIT_MS)
         return
@@ -106,7 +107,7 @@ export function useUserEvents() {
       }
     }
 
-    connect()
+    void connect()
 
     return () => {
       alive = false
