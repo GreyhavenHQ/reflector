@@ -6,7 +6,7 @@ import { AppSidebar } from '@/components/layout/AppSidebar'
 import { I } from '@/components/icons'
 import { Button } from '@/components/ui/primitives'
 import { cn } from '@/lib/utils'
-import { getPasswordToken } from '@/api/client'
+import { getFreshAccessToken } from '@/api/client'
 import { useRooms } from '@/hooks/useRooms'
 import { useTranscript, useTranscriptMutations } from '@/hooks/useTranscript'
 import type { SidebarFilter } from '@/lib/types'
@@ -255,7 +255,7 @@ export function UploadPage() {
   )
 }
 
-function uploadChunk({
+async function uploadChunk({
   id,
   chunk,
   fileName,
@@ -272,6 +272,9 @@ function uploadChunk({
   onProgress: (loadedInChunk: number) => void
   registerXhr: (xhr: XMLHttpRequest) => void
 }): Promise<void> {
+  // XHR does not go through the API client, so fetch the token here. A long
+  // upload outlives one token: each chunk asks for a current one.
+  const token = await getFreshAccessToken()
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     registerXhr(xhr)
@@ -283,7 +286,6 @@ function uploadChunk({
       'POST',
       `/v1/transcripts/${id}/record/upload?${qs.toString()}`,
     )
-    const token = getBearerToken()
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
 
     xhr.upload.onprogress = (e) => {
@@ -307,29 +309,6 @@ function uploadChunk({
     form.append('chunk', chunk, fileName)
     xhr.send(form)
   })
-}
-
-function getBearerToken(): string | null {
-  // Match the auth middleware: prefer OIDC access token, fall back to
-  // password token. Inline here because XHR doesn't go
-  // through the openapi-fetch middleware chain.
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i)
-      if (!k?.startsWith('oidc.user:')) continue
-      const raw = sessionStorage.getItem(k)
-      if (!raw) continue
-      try {
-        const parsed = JSON.parse(raw) as { access_token?: string }
-        if (parsed?.access_token) return parsed.access_token
-      } catch {
-        continue
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return getPasswordToken()
 }
 
 function extractDetail(body: string): string | null {

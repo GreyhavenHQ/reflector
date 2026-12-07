@@ -16,7 +16,11 @@
 # Coolify mark them as build variables):
 #   VITE_OIDC_AUTHORITY   OIDC issuer URL, e.g. https://auth.example.com/application/o/reflector-v2/
 #   VITE_OIDC_CLIENT_ID   Public (PKCE) client id
-#   VITE_OIDC_SCOPE       Optional, defaults to "openid profile email"
+#   VITE_OIDC_SCOPE       Optional, defaults to "openid profile email
+#                         offline_access". offline_access gets a refresh token,
+#                         which is how the session is kept alive; the provider
+#                         must have that scope enabled (in Authentik: add the
+#                         offline_access scope mapping to the provider).
 #   Leave both unset when the backend uses AUTH_BACKEND=password or none.
 #
 # Optional:
@@ -29,7 +33,6 @@
 # Redirect URIs to register with the identity provider, for a UI at
 # https://ui.example.com with the default base path:
 #   https://ui.example.com/auth/callback
-#   https://ui.example.com/auth/silent-renew
 #   https://ui.example.com/               (post-logout)
 #
 # Calendar sync: the backend only recognises room links that start with its
@@ -54,7 +57,7 @@ services:
       args:
         VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
         VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
-        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email offline_access}
     restart: unless-stopped
     environment:
       REFLECTOR_API_URL: ${REFLECTOR_API_URL:?Set REFLECTOR_API_URL to the backend origin, e.g. https://api.example.com}

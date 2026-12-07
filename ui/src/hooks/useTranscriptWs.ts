@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { getPasswordToken } from '@/api/client'
+import { getFreshAccessToken } from '@/api/client'
 import type { components } from '@/api/schema'
 import {
   participantsKey,
@@ -16,33 +16,6 @@ const MAX_RETRIES = 10
 
 function getReconnectDelayMs(retryIndex: number) {
   return Math.min(1000 * Math.pow(2, retryIndex), 30_000)
-}
-
-function getToken(): string | null {
-  try {
-    const stored = getPasswordToken()
-    if (stored) return stored
-  } catch {
-    // ignore
-  }
-  // OIDC store keys look like oidc.user:<authority>:<client_id>
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i)
-      if (!k || !k.startsWith('oidc.user:')) continue
-      const raw = sessionStorage.getItem(k)
-      if (!raw) continue
-      try {
-        const parsed = JSON.parse(raw) as { access_token?: string }
-        if (parsed?.access_token) return parsed.access_token
-      } catch {
-        continue
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null
 }
 
 type LiveHandler = (text: string, translation: string) => void
@@ -68,11 +41,12 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
     if (!id || !enabled) return
     aliveRef.current = true
 
-    const connect = () => {
+    const connect = async () => {
       if (!aliveRef.current) return
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const url = `${proto}//${window.location.host}/v1/transcripts/${id}/events`
-      const token = getToken()
+      const token = await getFreshAccessToken()
+      if (!aliveRef.current) return
       const subprotocols: string[] = ['bearer']
       if (token) subprotocols.push(token)
       let ws: WebSocket
@@ -109,7 +83,7 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
         if (retryRef.current >= MAX_RETRIES) return
         const delay = getReconnectDelayMs(retryRef.current)
         retryRef.current += 1
-        setTimeout(connect, delay)
+        setTimeout(() => void connect(), delay)
       }
     }
 
@@ -207,7 +181,7 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
       }
     }
 
-    connect()
+    void connect()
 
     return () => {
       aliveRef.current = false

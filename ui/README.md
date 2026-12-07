@@ -34,7 +34,7 @@ pnpm openapi      # regenerate src/api/schema.d.ts from the running backend
 
 The SPA auto-detects the backend's auth backend:
 
-- **JWT (OIDC/SSO via Authentik):** set `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID`. The app does the Authorization Code + PKCE flow; Authentik hosts the login page. Register a **Public** OAuth client with the redirect URIs `<app address>/auth/callback`, `<app address>/auth/silent-renew` and `<app address>/`, where the app address includes the base path (for example `https://app.example.com/v2`, or just `https://ui.example.com` on its own hostname). No client secret is baked into the bundle.
+- **JWT (OIDC/SSO via Authentik):** set `VITE_OIDC_AUTHORITY` and `VITE_OIDC_CLIENT_ID`. The app does the Authorization Code + PKCE flow; Authentik hosts the login page. Register a **Public** OAuth client with the redirect URIs `<app address>/auth/callback` and `<app address>/`, where the app address includes the base path (for example `https://app.example.com/v2`, or just `https://ui.example.com` on its own hostname). Enable the `offline_access` scope on the provider: the app keeps the session alive with a refresh token, renewed right before a request needs it, and shares the session between tabs. Without that scope the session ends when the first access token expires. No client secret is baked into the bundle.
 - **Password:** leave the OIDC env vars blank. The app shows an in-page email/password form that posts to `/v1/auth/login` and stores the returned JWT in `sessionStorage`.
 - **None:** when the backend runs with `AUTH_BACKEND=none`, `GET /v1/config` reports it and the SPA opens every page without a login. Requests are anonymous, so features that need a user (API keys, room ownership) are not meaningful in this mode.
 
@@ -70,7 +70,7 @@ docker compose -f docker-compose.selfhosted.yml up -d ui
 - `/settings/api-keys` — API keys
 - `/welcome` — logged-out landing (OIDC mode)
 - `/login` — password login form (password mode)
-- `/auth/callback`, `/auth/silent-renew` — OIDC redirect targets
+- `/auth/callback` — OIDC redirect target
 
 What is still missing compared to `www` is tracked in [`vibedocs/TODO/uiv2-gap-closure.md`](../vibedocs/TODO/uiv2-gap-closure.md).
 
