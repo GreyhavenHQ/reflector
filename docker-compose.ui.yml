@@ -30,10 +30,11 @@
 #                         when something else is served at "/" on the same
 #                         hostname. Read at start, no rebuild needed.
 #
-# Redirect URIs to register with the identity provider, for a UI at
+# Redirect URI to register with the identity provider, for a UI at
 # https://ui.example.com with the default base path:
 #   https://ui.example.com/auth/callback
-#   https://ui.example.com/               (post-logout)
+# Logging out ends the Reflector session only and stays in the app; it does
+# not go through the identity provider, so no post-logout address is needed.
 #
 # Calendar sync: the backend only recognises room links that start with its
 # own UI_BASE_URL (the old frontend). To have links copied from this UI matched

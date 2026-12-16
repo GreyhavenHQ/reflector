@@ -74,7 +74,7 @@ export function SummaryTranslationTabs({
 
   return (
     <div className="bg-card border border-border rounded-lg flex flex-col">
-      <div className="flex items-center justify-between gap-2 px-5 pt-2 border-b border-border">
+      <div className="flex items-center justify-between gap-2 px-3 border-b border-border">
         <div className="flex gap-0">
           <TabButton active={tab === 'summary'} onClick={() => switchTab('summary')}>
             Summary
@@ -105,7 +105,7 @@ export function SummaryTranslationTabs({
         )}
       </div>
 
-      <div className="p-5">
+      <div className="px-5 py-4">
         {tab === 'summary' ? (
           <SummaryPanel
             summary={summary}
@@ -141,7 +141,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'relative px-3.5 pt-2 pb-2.5 border-none bg-transparent font-sans text-[13px] font-medium cursor-pointer -mb-px border-b-2 inline-flex items-center',
+        'relative px-2.5 py-2 border-none bg-transparent font-sans text-[13px] font-medium cursor-pointer -mb-px border-b-2 inline-flex items-center',
         active ? 'text-fg border-primary' : 'text-fg-muted border-transparent',
       )}
     >

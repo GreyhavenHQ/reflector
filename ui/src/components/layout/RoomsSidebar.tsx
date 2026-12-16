@@ -13,23 +13,18 @@ type Props = {
   filter: RoomsFilter
   onFilter: (f: RoomsFilter) => void
   rooms: Room[]
+  /** How many rooms have a meeting in progress. */
+  activeCount: number
   collapsed: boolean
   onToggle: () => void
   onNewRecording?: () => void
 }
 
-const PLATFORM_COLOR: Record<Room['platform'], string> = {
-  whereby: 'var(--status-processing)',
-  daily: 'var(--status-ok)',
-  livekit: 'var(--primary)',
-}
-
-const PLATFORMS: Room['platform'][] = ['whereby', 'daily', 'livekit']
-
 export function RoomsSidebar({
   filter,
   onFilter,
   rooms,
+  activeCount,
   collapsed,
   onToggle,
   onNewRecording,
@@ -46,13 +41,6 @@ export function RoomsSidebar({
     shared: rooms.filter((r) => r.is_shared).length,
     calendar: rooms.filter((r) => r.ics_enabled).length,
   }
-
-  const platformCount = (p: Room['platform']) =>
-    rooms.filter((r) => r.platform === p).length
-  const sizeCount = (s: string) => rooms.filter((r) => r.room_mode === s).length
-  const recCount = (t: string) => rooms.filter((r) => r.recording_type === t).length
-
-  const presentPlatforms = PLATFORMS.filter((p) => platformCount(p) > 0)
 
   return (
     <aside style={sidebarAsideStyle(collapsed) as CSSProperties}>
@@ -114,7 +102,7 @@ export function RoomsSidebar({
                   icon={I.Radio(14)}
                   label="Active now"
                   dot="var(--status-live)"
-                  count={0}
+                  count={activeCount}
                   active={isActive('status', 'active')}
                   onClick={() => onFilter({ kind: 'status', value: 'active' })}
                 />
@@ -124,76 +112,6 @@ export function RoomsSidebar({
                   count={counts.calendar}
                   active={isActive('status', 'calendar')}
                   onClick={() => onFilter({ kind: 'status', value: 'calendar' })}
-                />
-              </div>
-            </div>
-
-            {presentPlatforms.length > 0 && (
-              <div>
-                <SectionLabel>Platform</SectionLabel>
-                <div className="flex flex-col gap-px">
-                  {presentPlatforms.map((p) => (
-                    <SidebarItem
-                      key={p}
-                      icon={
-                        <span
-                          className="w-3.5 h-3.5 rounded-[3px] inline-block"
-                          style={{ background: PLATFORM_COLOR[p] }}
-                        />
-                      }
-                      label={p.charAt(0).toUpperCase() + p.slice(1)}
-                      count={platformCount(p)}
-                      active={isActive('platform', p)}
-                      onClick={() => onFilter({ kind: 'platform', value: p })}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <SectionLabel>Size</SectionLabel>
-              <div className="flex flex-col gap-px">
-                <SidebarItem
-                  icon={I.User(14)}
-                  label="2–4 people"
-                  count={sizeCount('normal')}
-                  active={isActive('size', 'normal')}
-                  onClick={() => onFilter({ kind: 'size', value: 'normal' })}
-                />
-                <SidebarItem
-                  icon={I.Users(14)}
-                  label="2–200 people"
-                  count={sizeCount('group')}
-                  active={isActive('size', 'group')}
-                  onClick={() => onFilter({ kind: 'size', value: 'group' })}
-                />
-              </div>
-            </div>
-
-            <div>
-              <SectionLabel>Recording</SectionLabel>
-              <div className="flex flex-col gap-px">
-                <SidebarItem
-                  icon={I.Cloud(14)}
-                  label="Cloud"
-                  count={recCount('cloud')}
-                  active={isActive('recording', 'cloud')}
-                  onClick={() => onFilter({ kind: 'recording', value: 'cloud' })}
-                />
-                <SidebarItem
-                  icon={I.Download(14)}
-                  label="Local"
-                  count={recCount('local')}
-                  active={isActive('recording', 'local')}
-                  onClick={() => onFilter({ kind: 'recording', value: 'local' })}
-                />
-                <SidebarItem
-                  icon={I.X(14)}
-                  label="None"
-                  count={recCount('none')}
-                  active={isActive('recording', 'none')}
-                  onClick={() => onFilter({ kind: 'recording', value: 'none' })}
                 />
               </div>
             </div>

@@ -2143,6 +2143,10 @@ export interface components {
       webhook_url: string | null;
       /** Webhook Secret */
       webhook_secret: string | null;
+      /** Owner Email */
+      owner_email?: string | null;
+      /** Last Used At */
+      last_used_at?: string | null;
     };
     /** RtcOffer */
     RtcOffer: {

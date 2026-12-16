@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { I } from '@/components/icons'
 import { SidebarItem } from '@/components/ui/primitives'
 import { useAuth } from '@/auth/AuthContext'
@@ -52,10 +52,16 @@ export function BrandHeader({
       )}
     >
       {collapsed ? (
-        <ReflectorMark size={28} />
+        <Link to="/browse" title="Go to transcripts" className="inline-flex">
+          <ReflectorMark size={28} />
+        </Link>
       ) : (
         <>
-          <div className="flex items-center gap-2.5">
+          <Link
+            to="/browse"
+            title="Go to transcripts"
+            className="flex items-center gap-2.5 no-underline"
+          >
             <ReflectorMark size={26} />
             <div className="flex flex-col leading-none">
               <span className="font-serif text-[17px] font-semibold tracking-[-0.01em] text-fg">
@@ -65,7 +71,7 @@ export function BrandHeader({
                 by Greyhaven
               </span>
             </div>
-          </div>
+          </Link>
           <button
             onClick={onToggle}
             title="Collapse sidebar"

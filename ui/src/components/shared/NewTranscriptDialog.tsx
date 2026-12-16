@@ -76,9 +76,6 @@ export function NewTranscriptDialog({ onClose }: Props) {
             >
               New transcript
             </h2>
-            <p className="mt-0.5 mb-0 mx-0 text-[12.5px] text-fg-muted font-sans">
-              Record live or upload a file. You can edit details later.
-            </p>
           </div>
           <button
             onClick={onClose}
@@ -105,45 +102,6 @@ export function NewTranscriptDialog({ onClose }: Props) {
             />
           </div>
 
-          <div>
-            <label className="rf-label" htmlFor="rf-nd-source">
-              {I.Mic(13)} Spoken language
-            </label>
-            <select
-              id="rf-nd-source"
-              className="rf-select mt-1.5"
-              value={sourceLang}
-              onChange={(e) => setSourceLang(e.target.value)}
-            >
-              {REFLECTOR_LANGS.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.flag} {l.name}
-                </option>
-              ))}
-            </select>
-            <div className="rf-hint">The language spoken in the recording.</div>
-          </div>
-
-          <div>
-            <label className="rf-label" htmlFor="rf-nd-target">
-              {I.Globe(13)} Translate to
-            </label>
-            <select
-              id="rf-nd-target"
-              className="rf-select mt-1.5"
-              value={targetLang}
-              onChange={(e) => setTargetLang(e.target.value)}
-            >
-              <option value="">— None (same as spoken) —</option>
-              {REFLECTOR_LANGS.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.flag} {l.name}
-                </option>
-              ))}
-            </select>
-            <div className="rf-hint">Leave blank to skip translation.</div>
-          </div>
-
           {rooms.length > 0 && (
             <div>
               <label className="rf-label" htmlFor="rf-nd-room">
@@ -163,19 +121,49 @@ export function NewTranscriptDialog({ onClose }: Props) {
                   </option>
                 ))}
               </select>
-              <div className="rf-hint">
-                Files the transcript under this room. The room's Zulip and email
-                notifications apply to it.
-              </div>
             </div>
           )}
+
+          <div>
+            <label className="rf-label" htmlFor="rf-nd-source">
+              {I.Mic(13)} Spoken language
+            </label>
+            <select
+              id="rf-nd-source"
+              className="rf-select mt-1.5"
+              value={sourceLang}
+              onChange={(e) => setSourceLang(e.target.value)}
+            >
+              {REFLECTOR_LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.flag} {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="rf-label" htmlFor="rf-nd-target">
+              {I.Globe(13)} Translate to
+            </label>
+            <select
+              id="rf-nd-target"
+              className="rf-select mt-1.5"
+              value={targetLang}
+              onChange={(e) => setTargetLang(e.target.value)}
+            >
+              <option value="">— None (same as spoken) —</option>
+              {REFLECTOR_LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.flag} {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <footer className="py-3.5 px-5 border-t border-border flex gap-2.5 items-center">
-          <div className="flex-1 text-[11.5px] text-fg-muted flex items-center gap-1.5 font-sans">
-            {I.Lock(12)}
-            Audio stays on your infrastructure.
-          </div>
+          <div className="flex-1" />
           <Button
             variant="secondary"
             size="md"

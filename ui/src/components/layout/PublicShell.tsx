@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ReflectorMark } from './ReflectorMark'
 import { ThemeToggle } from './ThemeToggle'
@@ -6,16 +6,15 @@ import { useAuth } from '@/auth/AuthContext'
 
 type PublicShellProps = {
   title?: string
-  crumb?: string[]
   children: ReactNode
 }
 
 /**
  * Chrome for anonymous/public views — no sidebar, slim header with the
- * Reflector mark, optional page title + crumb, theme toggle, and a
+ * Reflector mark, optional page title, theme toggle, and a
  * "Sign in" link for unauthenticated visitors.
  */
-export function PublicShell({ title, crumb, children }: PublicShellProps) {
+export function PublicShell({ title, children }: PublicShellProps) {
   const { authenticated } = useAuth()
   return (
     <div className="flex flex-col min-h-screen bg-bg">
@@ -27,27 +26,9 @@ export function PublicShell({ title, crumb, children }: PublicShellProps) {
           </span>
         </Link>
 
-        {(title || (crumb && crumb.length > 0)) && (
-          <div className="flex flex-col gap-px ml-[18px] pl-[18px] border-l border-border min-w-0">
-            {crumb && crumb.length > 0 && (
-              <div className="text-[11px] text-fg-muted flex gap-1.5 items-center font-mono">
-                {crumb.map((c, i) => (
-                  <Fragment key={i}>
-                    <span className={i === crumb.length - 1 ? 'text-fg' : 'text-fg-muted'}>
-                      {c}
-                    </span>
-                    {i < crumb.length - 1 && (
-                      <span className="text-[var(--gh-grey-4)]">/</span>
-                    )}
-                  </Fragment>
-                ))}
-              </div>
-            )}
-            {title && (
-              <div className="font-serif text-base font-semibold tracking-[-0.015em] text-fg whitespace-nowrap overflow-hidden text-ellipsis">
-                {title}
-              </div>
-            )}
+        {title && (
+          <div className="ml-[18px] pl-[18px] border-l border-border min-w-0 font-serif text-base font-semibold tracking-[-0.015em] text-fg whitespace-nowrap overflow-hidden text-ellipsis">
+            {title}
           </div>
         )}
 

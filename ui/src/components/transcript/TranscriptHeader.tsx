@@ -118,17 +118,20 @@ export function TranscriptHeader({
         </h1>
       )}
 
-      <StatusBadge status={API_TO_UI[transcript.status]} />
+      {/* A finished transcript is the normal case and needs no tag. */}
+      {transcript.status !== 'ended' && (
+        <StatusBadge status={API_TO_UI[transcript.status]} />
+      )}
 
       {onToggleVideo && (
         <Button
-          variant="outline"
+          variant={videoOpen ? 'primary' : 'outline'}
           size="sm"
           onClick={onToggleVideo}
           aria-pressed={!!videoOpen}
-          title="Video recording"
+          title="Video recording of the meeting"
         >
-          {I.FileAudio(13)} Video
+          {I.Video(13)} {videoOpen ? 'Hide video' : 'Show video'}
         </Button>
       )}
 

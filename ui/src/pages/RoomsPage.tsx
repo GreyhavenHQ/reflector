@@ -6,12 +6,23 @@ import { RoomsSidebar } from '@/components/layout/RoomsSidebar'
 import { NewTranscriptDialog } from '@/components/shared/NewTranscriptDialog'
 import { Button } from '@/components/ui/primitives'
 import { I } from '@/components/icons'
-import { RoomsTable } from '@/components/rooms/RoomsTable'
+import {
+  NO_COLUMN_FILTERS,
+  RoomsTable,
+  RoomsTableHeader,
+  matchesColumnFilters,
+  type ColumnFilters,
+} from '@/components/rooms/RoomsTable'
 import { RoomFormDialog, type RoomFormPayload } from '@/components/rooms/RoomFormDialog'
 import { DeleteRoomDialog } from '@/components/rooms/DeleteRoomDialog'
 import { apiClient } from '@/api/client'
 import { extractDetail, messageFor } from '@/lib/apiErrors'
 import { appUrl } from '@/lib/basePath'
+import { useAuth } from '@/auth/AuthContext'
+import {
+  ACTIVE_MEETINGS_KEY,
+  useActiveMeetingsByRoom,
+} from '@/hooks/useRoomMeetings'
 import type { components } from '@/api/schema'
 import type { RoomsFilter } from '@/lib/types'
 
@@ -20,18 +31,21 @@ type Room = components['schemas']['RoomDetails']
 const EMPTY_ROOMS: Room[] = []
 
 
-function matchesFilter(room: Room, filter: RoomsFilter) {
+function matchesFilter(room: Room, filter: RoomsFilter, live: boolean) {
   if (filter.kind === 'all') return true
   if (filter.kind === 'scope')
     return filter.value === 'mine' ? !room.is_shared : room.is_shared
   if (filter.kind === 'status') {
-    if (filter.value === 'active') return false
+    if (filter.value === 'active') return live
     if (filter.value === 'calendar') return room.ics_enabled
   }
-  if (filter.kind === 'platform') return room.platform === filter.value
-  if (filter.kind === 'size') return room.room_mode === filter.value
-  if (filter.kind === 'recording') return room.recording_type === filter.value
   return true
+}
+
+/** Most recently used first; rooms never used keep their order, at the end. */
+function byLastUse(a: Room, b: Room) {
+  const time = (room: Room) => (room.last_used_at ? Date.parse(room.last_used_at) : 0)
+  return time(b) - time(a)
 }
 
 function titleFor(filter: RoomsFilter) {
@@ -42,17 +56,14 @@ function titleFor(filter: RoomsFilter) {
     if (filter.value === 'active') return 'Active rooms'
     if (filter.value === 'calendar') return 'Calendar-linked rooms'
   }
-  if (filter.kind === 'platform')
-    return `${filter.value.charAt(0).toUpperCase() + filter.value.slice(1)} rooms`
-  if (filter.kind === 'size')
-    return filter.value === 'group' ? 'Group rooms (2–200)' : 'Small rooms (2–4)'
-  if (filter.kind === 'recording') return `Recording: ${filter.value}`
   return 'Rooms'
 }
 
 export function RoomsPage() {
   const queryClient = useQueryClient()
+  const me = useAuth().user?.sub ?? null
   const [filter, setFilter] = useState<RoomsFilter>({ kind: 'all', value: null })
+  const [columnFilters, setColumnFilters] = useState<ColumnFilters>(NO_COLUMN_FILTERS)
   const [collapsed, setCollapsed] = useState(false)
   const [search, setSearch] = useState('')
   const [formRoom, setFormRoom] = useState<Room | null | 'new'>(null)
@@ -73,17 +84,24 @@ export function RoomsPage() {
 
   const rooms = roomsQuery.data ?? EMPTY_ROOMS
 
+  const roomNames = useMemo(() => rooms.map((r) => r.name), [rooms])
+  const activeMeetings = useActiveMeetingsByRoom(roomNames)
+  const activeCount = rooms.filter((r) => r.name in activeMeetings).length
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
     return rooms.filter((r) => {
-      if (!matchesFilter(r, filter)) return false
+      if (!matchesFilter(r, filter, r.name in activeMeetings)) return false
+      if (!matchesColumnFilters(r, columnFilters, me)) return false
       if (q && !r.name.toLowerCase().includes(q)) return false
       return true
     })
-  }, [rooms, filter, search])
+  }, [rooms, filter, columnFilters, search, activeMeetings, me])
 
   const mine = filtered.filter((r) => !r.is_shared)
-  const shared = filtered.filter((r) => r.is_shared)
+  // Shared rooms are many and mostly someone else's: show the ones in use first.
+  const shared = filtered.filter((r) => r.is_shared).sort(byLastUse)
+  const onlyShared = filter.kind === 'scope' && filter.value === 'shared'
 
   const createRoom = useMutation({
     mutationFn: async (body: RoomFormPayload) => {
@@ -170,12 +188,12 @@ export function RoomsPage() {
   return (
     <AppShell
       title={titleFor(filter)}
-      crumb={['workspace', 'rooms']}
       sidebar={
         <RoomsSidebar
           filter={filter}
           onFilter={setFilter}
           rooms={rooms}
+          activeCount={activeCount}
           collapsed={collapsed}
           onToggle={() => setCollapsed((v) => !v)}
           onNewRecording={() => setNewOpen(true)}
@@ -202,7 +220,10 @@ export function RoomsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['rooms'] })}
+            onClick={() => {
+              queryClient.invalidateQueries({ queryKey: ['rooms'] })
+              queryClient.invalidateQueries({ queryKey: ACTIVE_MEETINGS_KEY })
+            }}
           >
             {I.Refresh(13)} Refresh
           </Button>
@@ -212,6 +233,13 @@ export function RoomsPage() {
         </div>
 
         <div className="overflow-y-auto">
+          {!roomsQuery.isLoading && (
+            <RoomsTableHeader
+              rooms={rooms}
+              filters={columnFilters}
+              onChange={setColumnFilters}
+            />
+          )}
           {roomsQuery.isLoading ? (
             <div className="p-8 text-center text-fg-muted">
               Loading…
@@ -230,7 +258,7 @@ export function RoomsPage() {
               <div className="text-[13px] max-w-[360px] mx-auto mt-2">
                 {search
                   ? 'Try a different term, or clear the search.'
-                  : 'Clear the sidebar filter, or create a new room to get started.'}
+                  : 'Clear the filters, or create a new room to get started.'}
               </div>
             </div>
           ) : showBothSections ? (
@@ -241,6 +269,7 @@ export function RoomsPage() {
                     rooms={mine}
                     onEdit={setFormRoom}
                     onDelete={setDeleteRoom}
+                    activeMeetings={activeMeetings}
                     onCopy={handleCopy}
                     copiedId={copiedId}
                   />
@@ -252,6 +281,7 @@ export function RoomsPage() {
                     rooms={shared}
                     onEdit={setFormRoom}
                     onDelete={setDeleteRoom}
+                    activeMeetings={activeMeetings}
                     onCopy={handleCopy}
                     copiedId={copiedId}
                   />
@@ -261,9 +291,10 @@ export function RoomsPage() {
           ) : (
             <Section label={titleFor(filter)} count={filtered.length}>
               <RoomsTable
-                rooms={filtered}
+                rooms={onlyShared ? shared : filtered}
                 onEdit={setFormRoom}
                 onDelete={setDeleteRoom}
+                activeMeetings={activeMeetings}
                 onCopy={handleCopy}
                 copiedId={copiedId}
               />

@@ -52,9 +52,6 @@ export type RoomsFilter =
   | { kind: 'all'; value: null }
   | { kind: 'scope'; value: 'mine' | 'shared' }
   | { kind: 'status'; value: 'active' | 'calendar' }
-  | { kind: 'platform'; value: 'whereby' | 'daily' | 'livekit' }
-  | { kind: 'size'; value: 'normal' | 'group' }
-  | { kind: 'recording'; value: 'cloud' | 'local' | 'none' }
 
 export const LANG_LABELS: Record<string, string> = {
   en: 'EN',

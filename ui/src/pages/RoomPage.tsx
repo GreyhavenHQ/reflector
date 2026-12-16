@@ -5,6 +5,7 @@ import { LiveKitRoom } from '@/components/rooms/LiveKitRoom'
 import { MeetingSelection } from '@/components/rooms/MeetingSelection'
 import { RoomError, RoomLoading } from '@/components/rooms/roomChrome'
 import { GuestBanner } from '@/components/rooms/GuestBanner'
+import { useAuth } from '@/auth/AuthContext'
 import {
   useRoomActiveMeetings,
   useRoomByName,
@@ -23,6 +24,7 @@ import {
  */
 export function RoomPage() {
   const navigate = useNavigate()
+  const { authenticated } = useAuth()
   const { roomName, meetingId } = useParams<{
     roomName: string
     meetingId?: string
@@ -97,6 +99,9 @@ export function RoomPage() {
           meetings={activeMeetings.data ?? []}
           loading={activeMeetings.isLoading}
           creating={createMeeting.isPending}
+          // Guests join what the calendar offers; only signed-in users start
+          // an unscheduled meeting.
+          canCreate={authenticated}
           onSelect={(m) => navigate(`/${roomName}/${m.id}`)}
           onCreateUnscheduled={async () => {
             try {

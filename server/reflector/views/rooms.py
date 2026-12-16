@@ -17,6 +17,7 @@ from reflector.db.calendar_events import calendar_events_controller
 from reflector.db.meeting_attendees import meeting_attendees_controller
 from reflector.db.meetings import meetings_controller
 from reflector.db.rooms import rooms_controller
+from reflector.db.users import user_controller
 from reflector.redis_cache import RedisAsyncLock, get_async_redis_client
 from reflector.schemas.platform import Platform
 from reflector.services.ics_sync import ics_sync_service
@@ -54,6 +55,12 @@ class Room(BaseModel):
 class RoomDetails(Room):
     webhook_url: str | None
     webhook_secret: str | None
+    # Who owns the room. Only the rooms list fills it in, and only for
+    # signed-in users; it is None when the owner has no user record.
+    owner_email: str | None = None
+    # When the room's latest meeting started. Only the rooms list fills it
+    # in; None when the room never had a meeting.
+    last_used_at: datetime | None = None
 
 
 class Meeting(BaseModel):
@@ -194,11 +201,31 @@ async def rooms_list(
 ) -> list[RoomDetails]:
     user_id = user["sub"] if user else None
 
+    async def with_owner_and_last_use(items: list[dict]) -> list[dict]:
+        last_starts = await meetings_controller.get_last_start_by_room(
+            (item["id"] for item in items), datetime.now(timezone.utc)
+        )
+        # Anonymous visitors (public mode) see shared rooms, not who owns them.
+        emails = (
+            await user_controller.get_emails_by_ids(item["user_id"] for item in items)
+            if user_id is not None
+            else {}
+        )
+        return [
+            {
+                **item,
+                "owner_email": emails.get(item["user_id"]),
+                "last_used_at": last_starts.get(item["id"]),
+            }
+            for item in items
+        ]
+
     paginated = await apaginate(
         get_database(),
         await rooms_controller.get_all(
             user_id=user_id, order_by="-created_at", return_query=True
         ),
+        transformer=with_owner_and_last_use,
     )
 
     return paginated

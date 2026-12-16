@@ -123,8 +123,15 @@ function OidcAuthBridge({ children }: { children: ReactNode }) {
   const loginWithPassword = useCallback(async () => {
     throw new Error('Password login is disabled in OIDC mode')
   }, [])
+  // Signs out of Reflector and stays in Reflector, which then shows its own
+  // signed-out page. Going through the identity provider's logout instead
+  // leaves the user on the provider's page. The provider's own session is
+  // kept, as it may serve other apps.
   const logout = useCallback(async () => {
-    await oidc.signoutRedirect().catch(() => oidc.removeUser())
+    // Make the tokens useless before forgetting them. Not every provider
+    // allows it, and the sign-out must not depend on it.
+    await oidc.revokeTokens().catch(() => undefined)
+    await oidc.removeUser()
     await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
   }, [oidc, queryClient])
 

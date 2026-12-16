@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { AppShell } from '@/components/layout/AppShell'
@@ -32,8 +32,13 @@ import { useTranscriptWs } from '@/hooks/useTranscriptWs'
 import { messageFor } from '@/lib/apiErrors'
 import { buildTranscriptMarkdown } from '@/lib/transcriptMarkdown'
 import type { SidebarFilter } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 const TERMINAL = new Set(['ended', 'error'])
+
+// Height of one column of the detail view: what is left of the window under
+// the top bar, so a long transcript scrolls inside it.
+const DETAIL_PANE = 'max-h-[calc(100vh-113px)] overflow-y-auto'
 
 type TranscriptPageProps = {
   anonymous?: boolean
@@ -73,7 +78,9 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
 
   const { update, softDelete, sendEmail, postToZulip } = useTranscriptMutations(id)
 
-  useTranscriptWs(id, { enabled: !anonymous })
+  // Connect once the transcript is here, so the events the server replays
+  // on connect can be told apart from real changes.
+  useTranscriptWs(id, { enabled: !anonymous && !!transcript })
 
   const canEdit = useMemo(() => {
     if (!transcript) return false
@@ -100,7 +107,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
   const renderShell = (body: ReactNode, title: string) => {
     if (anonymous) {
       return (
-        <PublicShell title={title} crumb={['shared', 'transcript']}>
+        <PublicShell title={title}>
           {body}
         </PublicShell>
       )
@@ -108,7 +115,6 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
     return (
       <AppShell
         title={title}
-        crumb={['browse', 'detail']}
         sidebar={
           <AppSidebar
             filter={sidebarFilter}
@@ -127,9 +133,10 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
     )
   }
 
-  const seekTo = (seconds: number) => {
+  // Stable, so the transcript's rows are not rendered again on every tick.
+  const seekTo = useCallback((seconds: number) => {
     setSeekTarget({ seconds, nonce: Date.now() })
-  }
+  }, [])
 
   const activeTopicId = useMemo(() => {
     if (topics.length === 0) return null
@@ -216,7 +223,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
 
   // Any signed-in viewer who can open the transcript can watch the recording;
   // the backend checks access when it signs the video URL.
-  const showVideo = transcript.has_cloud_video && isTerminal && !!user?.sub
+  const showVideo = transcript.has_cloud_video && !!user?.sub
 
   const body = (
     <>
@@ -237,7 +244,11 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
             readOnly={anonymous}
           />
           <div className="px-5 pt-3 pb-4">
-            <MetadataStrip transcript={transcript} speakerCount={speakerCount} />
+            <MetadataStrip
+              transcript={transcript}
+              speakerCount={speakerCount}
+              linkRoom={!anonymous}
+            />
           </div>
         </div>
 
@@ -246,6 +257,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
             transcriptId={transcript.id}
             duration={transcript.cloud_video_duration}
             sourceLanguage={transcript.source_language}
+            participants={participants}
             onClose={() => setVideoOpen(false)}
           />
         )}
@@ -276,7 +288,12 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
               className="grid gap-4 rf-detail-grid"
               style={{ gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr)' }}
             >
-              <div className="bg-card border border-border rounded-lg shadow-xs overflow-hidden">
+              {/* The transcript and the summary each scroll on their own,
+                  so one stays in place while reading the other. */}
+              <div
+                data-transcript-scroll
+                className={cn(DETAIL_PANE, 'bg-card border border-border rounded-lg shadow-xs')}
+              >
                 {topicsQuery.isLoading ? (
                   <div className="p-10 text-center text-fg-muted font-sans">
                     Loading topics…
@@ -292,6 +309,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
                 )}
               </div>
 
+              <div className={DETAIL_PANE}>
               <SummaryTranslationTabs
                 summary={transcript.long_summary}
                 topics={topics}
@@ -303,6 +321,7 @@ export function TranscriptPage({ anonymous = false }: TranscriptPageProps = {}) 
                 onSaveSummary={handleSummarySave}
                 onSeek={seekTo}
               />
+              </div>
             </div>
           </>
         )}
