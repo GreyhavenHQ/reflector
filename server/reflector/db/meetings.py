@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Iterable, Literal
 
 import sqlalchemy as sa
 from pydantic import BaseModel, Field
@@ -159,6 +159,33 @@ class MeetingController:
         query = meetings.insert().values(**meeting.model_dump())
         await get_database().execute(query)
         return meeting
+
+    async def get_last_start_by_room(
+        self, room_ids: Iterable[str], current_time: datetime
+    ) -> dict[str, datetime]:
+        """When the latest meeting of each given room started, keyed by room id.
+
+        Meetings that have not started yet are ignored, and rooms that never
+        had a meeting are left out.
+        """
+        ids = set(room_ids)
+        if not ids:
+            return {}
+        query = (
+            sa.select(
+                meetings.c.room_id,
+                sa.func.max(meetings.c.start_date).label("last_start"),
+            )
+            .where(
+                sa.and_(
+                    meetings.c.room_id.in_(ids),
+                    meetings.c.start_date <= current_time,
+                )
+            )
+            .group_by(meetings.c.room_id)
+        )
+        results = await get_database().fetch_all(query)
+        return {result["room_id"]: result["last_start"] for result in results}
 
     async def get_all_active(self, platform: str | None = None) -> list[Meeting]:
         conditions = [meetings.c.is_active]

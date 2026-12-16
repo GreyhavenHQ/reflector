@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import type { components } from '@/api/schema'
 import { apiClient } from '@/api/client'
+import { extractDetail } from '@/lib/apiErrors'
 
 export type RoomDetails = components['schemas']['RoomDetails']
 export type Meeting = components['schemas']['Meeting']
@@ -10,7 +17,9 @@ export type CalendarEventResponse = components['schemas']['CalendarEventResponse
 const ROOM_KEY = (name: string) => ['room', 'byName', name] as const
 const MEETING_KEY = (room: string, id: string) =>
   ['room', 'meeting', room, id] as const
-const ACTIVE_KEY = (room: string) => ['room', 'meetings', 'active', room] as const
+/** Prefix of every room's active-meetings query, to refresh them all at once. */
+export const ACTIVE_MEETINGS_KEY = ['room', 'meetings', 'active'] as const
+const ACTIVE_KEY = (room: string) => [...ACTIVE_MEETINGS_KEY, room] as const
 const UPCOMING_KEY = (room: string) =>
   ['room', 'meetings', 'upcoming', room] as const
 
@@ -55,20 +64,74 @@ export function useRoomMeeting(roomName: string | null, meetingId: string | null
   })
 }
 
-export function useRoomActiveMeetings(roomName: string | null, enabled = true) {
-  return useQuery<Meeting[]>({
-    queryKey: ACTIVE_KEY(roomName ?? ''),
-    enabled: !!roomName && enabled,
-    queryFn: async () => {
+function activeMeetingsQuery(roomName: string) {
+  return {
+    queryKey: ACTIVE_KEY(roomName),
+    queryFn: async (): Promise<Meeting[]> => {
       const { data, response } = await apiClient.GET(
         '/v1/rooms/{room_name}/meetings/active',
-        { params: { path: { room_name: roomName! } } },
+        { params: { path: { room_name: roomName } } },
       )
       if (!response.ok || !data) return []
       return data
     },
     refetchInterval: 30_000,
     staleTime: 15_000,
+  }
+}
+
+export function useRoomActiveMeetings(roomName: string | null, enabled = true) {
+  return useQuery<Meeting[]>({
+    ...activeMeetingsQuery(roomName ?? ''),
+    enabled: !!roomName && enabled,
+  })
+}
+
+/** Meetings in progress per room name. A room with none has no entry. */
+export type ActiveMeetingsByRoom = Record<string, Meeting[]>
+
+/**
+ * The meetings in progress in each of the given rooms, kept current by
+ * polling. One request per room: the backend has no endpoint that answers
+ * for several rooms at once.
+ */
+export function useActiveMeetingsByRoom(roomNames: string[]): ActiveMeetingsByRoom {
+  // Stable while the room list is, so the result is only rebuilt when a
+  // room's answer changes.
+  const combine = useCallback(
+    (results: UseQueryResult<Meeting[]>[]) => {
+      const byRoom: ActiveMeetingsByRoom = {}
+      results.forEach((result, i) => {
+        if (result.data && result.data.length > 0) byRoom[roomNames[i]] = result.data
+      })
+      return byRoom
+    },
+    [roomNames],
+  )
+  return useQueries({
+    queries: roomNames.map((name) => activeMeetingsQuery(name)),
+    combine,
+  })
+}
+
+/** Ends a meeting in progress. Only the room owner or whoever started it may. */
+export function useMeetingDeactivate() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, { roomName: string; meetingId: string }>({
+    mutationFn: async ({ meetingId }) => {
+      const { response, error } = await apiClient.PATCH(
+        '/v1/meetings/{meeting_id}/deactivate',
+        { params: { path: { meeting_id: meetingId } } },
+      )
+      if (!response.ok) {
+        throw Object.assign(new Error('Could not end the meeting'), {
+          status: response.status,
+          detail: extractDetail(error),
+        })
+      }
+    },
+    onSuccess: (_data, vars) =>
+      queryClient.invalidateQueries({ queryKey: ACTIVE_KEY(vars.roomName) }),
   })
 }
 

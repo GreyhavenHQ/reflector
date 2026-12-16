@@ -18,11 +18,15 @@ import { TrashRow } from '@/components/browse/TrashRow'
 import { ConfirmDialog } from '@/components/browse/ConfirmDialog'
 import { apiClient } from '@/api/client'
 import { extractDetail, messageFor } from '@/lib/apiErrors'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useRooms } from '@/hooks/useRooms'
 import { useTranscripts, type TranscriptListResult } from '@/hooks/useTranscripts'
 import type { SidebarFilter, TranscriptRowData } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 20
+// Wait for a pause in typing before searching, not one request per key.
+const SEARCH_DEBOUNCE_MS = 250
 
 const sourceParser = parseAsStringLiteral(['live', 'file'] as const)
 const sortParser = parseAsStringLiteral(['newest', 'oldest', 'longest'] as const).withDefault('newest')
@@ -189,8 +193,9 @@ export function BrowsePage() {
   const sourceKind = filter.kind === 'source' ? filter.value : undefined
   const queryRoomId = filter.kind === 'room' ? filter.value : undefined
 
-  const { data, isLoading } = useTranscripts({
-    query: q,
+  const searchQuery = useDebouncedValue(q, SEARCH_DEBOUNCE_MS)
+  const { data, isLoading, isPlaceholderData } = useTranscripts({
+    query: searchQuery,
     page: page,
     pageSize: PAGE_SIZE,
     sourceKind,
@@ -202,6 +207,9 @@ export function BrowsePage() {
 
   const items = data?.items ?? []
   const total = data?.total ?? 0
+  // The rows on screen belong to the previous filter, page or search until
+  // the new ones arrive.
+  const refreshing = isPlaceholderData || searchQuery !== q
 
   // Unfiltered grand total for "All transcripts" — fetched once, cached long.
   const allTotalQuery = useTranscripts({
@@ -237,7 +245,6 @@ export function BrowsePage() {
   return (
     <AppShell
       title="Browse"
-      crumb={['reflector', 'transcripts']}
       sidebar={
         <AppSidebar
           filter={filter}
@@ -267,6 +274,21 @@ export function BrowsePage() {
           }}
         />
 
+        <div
+          role="status"
+          aria-label={refreshing ? 'Loading transcripts' : undefined}
+          className={cn(
+            'h-0.5 bg-primary transition-opacity',
+            refreshing ? 'opacity-100 animate-pulse' : 'opacity-0',
+          )}
+        />
+
+        <div
+          className={cn(
+            'transition-opacity',
+            refreshing && 'opacity-50 pointer-events-none',
+          )}
+        >
         {isLoading && items.length === 0 ? (
           <div className="p-8 text-center text-fg-muted">
             Loading…
@@ -296,6 +318,7 @@ export function BrowsePage() {
             />
           ))
         )}
+        </div>
 
         <Pagination
           page={page}

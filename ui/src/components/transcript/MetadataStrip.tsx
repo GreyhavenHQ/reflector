@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { components } from '@/api/schema'
 import { I } from '@/components/icons'
 import { cn } from '@/lib/utils'
@@ -8,6 +9,8 @@ type Transcript = components['schemas']['GetTranscriptWithParticipants']
 type Props = {
   transcript: Transcript
   speakerCount: number
+  /** Whether the room name links to that room's transcripts. Off for visitors. */
+  linkRoom?: boolean
 }
 
 function sourceLabel(t: Transcript): string {
@@ -26,16 +29,24 @@ function Dot() {
   return <span className="mx-2 text-[var(--gh-grey-3)]">·</span>
 }
 
-export function MetadataStrip({ transcript, speakerCount }: Props) {
+export function MetadataStrip({ transcript, speakerCount, linkRoom = false }: Props) {
   const src = transcript.source_language ?? ''
   const tgt = transcript.target_language ?? null
-  const shortId = transcript.id.slice(0, 8)
   const duration = toSeconds(transcript.duration)
+  const roomId = transcript.source_kind === 'room' ? transcript.room_id : null
   return (
     <div className="flex items-center flex-wrap gap-y-0.5 text-[11.5px] text-fg-muted font-sans">
-      <span className="font-mono text-[11px]">#{shortId}</span>
-      <Dot />
-      <span>{sourceLabel(transcript)}</span>
+      {linkRoom && roomId ? (
+        <Link
+          to={`/browse?room=${encodeURIComponent(roomId)}`}
+          title="See this room's transcripts"
+          className="inline-flex items-center gap-1 text-fg-muted underline underline-offset-2 hover:text-fg"
+        >
+          {I.Door(11)} {sourceLabel(transcript)}
+        </Link>
+      ) : (
+        <span>{sourceLabel(transcript)}</span>
+      )}
       <Dot />
       <span className="font-mono text-[11px]">{fmtDate(transcript.created_at)}</span>
       <Dot />
@@ -62,14 +73,6 @@ export function MetadataStrip({ transcript, speakerCount }: Props) {
               {src}
               {tgt && tgt !== src && <> → {tgt}</>}
             </span>
-          </span>
-        </>
-      )}
-      {transcript.room_name && (
-        <>
-          <Dot />
-          <span className="inline-flex items-center gap-1">
-            {I.Door(11)} {transcript.room_name}
           </span>
         </>
       )}

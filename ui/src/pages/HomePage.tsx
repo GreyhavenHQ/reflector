@@ -60,7 +60,6 @@ export function HomePage() {
   return (
     <AppShell
       title="New transcript"
-      crumb={['home', 'new']}
       sidebar={
         <AppSidebar
           filter={filter}

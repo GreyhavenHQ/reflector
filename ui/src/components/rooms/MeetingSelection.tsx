@@ -3,6 +3,7 @@ import { MinimalHeader } from '@/components/layout/MinimalHeader'
 import { Button } from '@/components/ui/primitives'
 import { I } from '@/components/icons'
 import { fmtDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import type { Meeting } from '@/hooks/useRoomMeetings'
 
 type Props = {
@@ -10,6 +11,8 @@ type Props = {
   meetings: Meeting[]
   loading: boolean
   creating: boolean
+  /** Whether this visitor may start an unscheduled meeting. Guests may not. */
+  canCreate: boolean
   onSelect: (meeting: Meeting) => void
   onCreateUnscheduled: () => void
 }
@@ -23,6 +26,7 @@ export function MeetingSelection({
   meetings,
   loading,
   creating,
+  canCreate,
   onSelect,
   onCreateUnscheduled,
 }: Props) {
@@ -45,74 +49,85 @@ export function MeetingSelection({
 
   return (
     <div className="flex flex-col min-h-screen bg-bg">
-      <MinimalHeader title={roomName} crumb={['room']} />
-      <main className="flex-1 p-6 max-w-[720px] w-full mx-auto box-border flex flex-col gap-5">
-        <header>
-          <h1 className="m-0 font-serif text-2xl font-semibold tracking-[-0.02em] text-fg">
-            {roomName}
-          </h1>
-          <p className="mt-1.5 mb-0 text-[13px] text-fg-muted font-sans leading-[1.5]">
-            Join an active meeting or start an unscheduled one.
-          </p>
-        </header>
+      <MinimalHeader title={roomName} />
+      <main className="flex-1 flex flex-col px-6 py-12 box-border">
+        {/* my-auto centres the block while it is short and lets it grow, then
+            scroll with the page, as meetings are added. */}
+        <div className="my-auto mx-auto w-full max-w-[760px] flex flex-col gap-8">
+          <header className="text-center">
+            <h1 className="m-0 font-serif text-5xl font-semibold tracking-[-0.02em] text-fg break-words">
+              {roomName}
+            </h1>
+            <p className="mt-3 mb-0 text-lg text-fg-muted font-sans leading-[1.5]">
+              {canCreate
+                ? 'Join an active meeting or start an unscheduled one.'
+                : 'Join a meeting from this room’s calendar.'}
+            </p>
+          </header>
 
-        {loading && <MeetingListSkeleton />}
+          {loading && <MeetingListSkeleton />}
 
-        {!loading && current.length > 0 && (
-          <Section label="In progress">
-            {current.map((m) => (
-              <MeetingCard
-                key={m.id}
-                meeting={m}
-                accent
-                ctaLabel="Join now"
-                onSelect={() => onSelect(m)}
-              />
-            ))}
-          </Section>
-        )}
+          {!loading && current.length > 0 && (
+            <Section label="In progress">
+              {current.map((m) => (
+                <MeetingCard
+                  key={m.id}
+                  meeting={m}
+                  accent
+                  ctaLabel="Join now"
+                  onSelect={() => onSelect(m)}
+                />
+              ))}
+            </Section>
+          )}
 
-        {!loading && upcoming.length > 0 && (
-          <Section label="Upcoming">
-            {upcoming.map((m) => (
-              <MeetingCard
-                key={m.id}
-                meeting={m}
-                ctaLabel="Join"
-                onSelect={() => onSelect(m)}
-              />
-            ))}
-          </Section>
-        )}
+          {!loading && upcoming.length > 0 && (
+            <Section label="Upcoming">
+              {upcoming.map((m) => (
+                <MeetingCard
+                  key={m.id}
+                  meeting={m}
+                  ctaLabel="Join"
+                  onSelect={() => onSelect(m)}
+                />
+              ))}
+            </Section>
+          )}
 
-        {!loading && current.length === 0 && upcoming.length === 0 && (
-          <p className="m-0 text-[13px] text-fg-muted font-sans italic">
-            No active or upcoming meetings on the calendar right now.
-          </p>
-        )}
+          {!loading && current.length === 0 && upcoming.length === 0 && (
+            <p className="m-0 text-lg text-fg-muted font-sans italic text-center">
+              No active or upcoming meetings on the calendar right now.
+            </p>
+          )}
 
-        <div className="mt-2 pt-5 border-t border-border flex items-center gap-3">
-          <div className="flex-1 min-w-0">
-            <div className="text-[13px] font-medium text-fg font-sans">
-              Need a quick call?
+          {canCreate && (
+            <div className="pt-8 border-t border-border flex items-center gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="text-lg font-medium text-fg font-sans">
+                  Need a quick call?
+                </div>
+                <div className="text-[15px] text-fg-muted font-sans">
+                  Spin up an unscheduled meeting in this room.
+                </div>
+              </div>
+              <Button
+                variant="primary"
+                className={BIG_BUTTON}
+                onClick={onCreateUnscheduled}
+                disabled={creating}
+              >
+                {I.Plus(16)} {creating ? 'Starting…' : 'Start meeting'}
+              </Button>
             </div>
-            <div className="text-xs text-fg-muted font-sans">
-              Spin up an unscheduled meeting in this room.
-            </div>
-          </div>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={onCreateUnscheduled}
-            disabled={creating}
-          >
-            {I.Plus(13)} {creating ? 'Starting…' : 'Start meeting'}
-          </Button>
+          )}
         </div>
       </main>
     </div>
   )
 }
+
+// This screen is a landing page, so its buttons are larger than the app's.
+const BIG_BUTTON = 'h-11 px-5 text-base'
 
 function Section({
   label,
@@ -122,11 +137,11 @@ function Section({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      <div className="font-sans text-[11px] font-semibold tracking-[0.04em] uppercase text-fg-muted">
+    <div className="flex flex-col gap-3">
+      <div className="font-sans text-[13px] font-semibold tracking-[0.04em] uppercase text-fg-muted">
         {label}
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         {children}
       </div>
     </div>
@@ -146,20 +161,19 @@ function MeetingCard({
 }) {
   return (
     <div
-      className={
-        accent
-          ? 'flex items-center gap-3 px-4 py-3 bg-card border border-primary rounded-md shadow-xs'
-          : 'flex items-center gap-3 px-4 py-3 bg-card border border-border rounded-md'
-      }
+      className={cn(
+        'flex items-center gap-4 px-6 py-5 bg-card border rounded-md',
+        accent ? 'border-primary shadow-xs' : 'border-border',
+      )}
     >
       {accent && (
-        <span className="w-2 h-2 rounded-full bg-status-live shrink-0 shadow-[0_0_0_4px_color-mix(in_srgb,var(--status-live)_25%,transparent)]" />
+        <span className="w-2.5 h-2.5 rounded-full bg-status-live shrink-0 shadow-[0_0_0_4px_color-mix(in_srgb,var(--status-live)_25%,transparent)]" />
       )}
       <div className="flex-1 min-w-0">
-        <div className="font-sans text-[13.5px] font-medium text-fg">
+        <div className="font-sans text-lg font-medium text-fg">
           {fmtDate(meeting.start_date)}
         </div>
-        <div className="font-mono text-[11px] text-fg-muted">
+        <div className="font-mono text-sm text-fg-muted mt-0.5">
           {new Date(meeting.start_date).toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
@@ -171,7 +185,11 @@ function MeetingCard({
           })}
         </div>
       </div>
-      <Button variant={accent ? 'primary' : 'outline'} size="sm" onClick={onSelect}>
+      <Button
+        variant={accent ? 'primary' : 'outline'}
+        className={BIG_BUTTON}
+        onClick={onSelect}
+      >
         {ctaLabel}
       </Button>
     </div>
@@ -180,7 +198,7 @@ function MeetingCard({
 
 function MeetingListSkeleton() {
   return (
-    <div className="text-fg-muted text-[13px] font-sans text-center p-8">
+    <div className="text-fg-muted text-lg font-sans text-center p-8">
       Loading meetings…
     </div>
   )

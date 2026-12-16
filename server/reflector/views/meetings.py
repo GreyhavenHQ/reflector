@@ -67,12 +67,13 @@ async def meeting_deactivate(
     if not meeting.is_active:
         return {"status": "success", "meeting_id": meeting_id}
 
-    # Only room owner or meeting creator can deactivate
+    # Only the room owner can deactivate. A meeting does not record who
+    # started it, so there is no "meeting creator" to allow as well.
     room = await rooms_controller.get_by_id(meeting.room_id)
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")
 
-    if user_id != room.user_id and user_id != meeting.user_id:
+    if user_id != room.user_id:
         raise HTTPException(
             status_code=403, detail="Only the room owner can deactivate meetings"
         )

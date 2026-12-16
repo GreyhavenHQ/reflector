@@ -24,7 +24,7 @@ export function ApiKeysPage() {
   const [deleting, setDeleting] = useState<ApiKey | null>(null)
 
   return (
-    <SettingsShell title="Settings" crumb={['settings', 'api-keys']}>
+    <SettingsShell title="Settings">
       <div className="bg-card border border-border rounded-lg shadow-xs overflow-hidden">
         <header className="px-5 py-4 border-b border-border flex items-center gap-3">
           <div className="flex-1 min-w-0">

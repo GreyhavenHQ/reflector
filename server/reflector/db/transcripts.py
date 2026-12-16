@@ -441,6 +441,10 @@ class TranscriptController:
             "events",
             "participants",
             "action_items",
+            # The full transcript text and its search index: large, and no
+            # list response carries them.
+            "webvtt",
+            "search_vector_en",
         ],
     ) -> list[Transcript]:
         """

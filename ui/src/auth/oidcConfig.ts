@@ -25,7 +25,6 @@ export function getOidcUserManager(): UserManager | null {
     authority: env.oidcAuthority,
     client_id: env.oidcClientId,
     redirect_uri: appUrl('auth/callback'),
-    post_logout_redirect_uri: appUrl(),
     scope: env.oidcScope,
     response_type: 'code',
     loadUserInfo: true,

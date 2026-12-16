@@ -291,7 +291,6 @@ export function RecordPage() {
   const header = (
     <MinimalHeader
       title={headerTitle}
-      crumb={['browse', 'record']}
       actions={headerActions}
     />
   )

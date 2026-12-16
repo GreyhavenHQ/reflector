@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { components } from '@/api/schema'
-import { I } from '@/components/icons'
+import { speakerColor } from '@/lib/speakerColor'
 import { cn } from '@/lib/utils'
 import { fmtDur } from '@/lib/format'
 
@@ -16,6 +16,10 @@ type Props = {
   onSeek: (seconds: number) => void
 }
 
+/**
+ * The whole transcript as one continuous text. A small marker shows where
+ * each topic starts; nothing is collapsed.
+ */
 export function TopicsList({
   topics,
   participants,
@@ -31,15 +35,16 @@ export function TopicsList({
     )
   }
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col pb-4">
       {topics.map((t, i) => (
-        <TopicItem
+        <TopicSection
           key={t.id ?? i}
           topic={t}
           participants={participants}
           active={activeTopicId === t.id}
-          defaultExpanded={i === 0 || activeTopicId === t.id}
-          currentTime={currentTime}
+          // Only the topic being played follows the clock, so the others do
+          // not render again on every tick.
+          currentTime={activeTopicId === t.id ? currentTime : null}
           onSeek={onSeek}
         />
       ))}
@@ -47,109 +52,106 @@ export function TopicsList({
   )
 }
 
-type ItemProps = {
+type SectionProps = {
   topic: Topic
   participants: Participant[]
   active: boolean
-  defaultExpanded: boolean
-  currentTime: number
+  /** Playback position while this topic is the one being played. */
+  currentTime: number | null
   onSeek: (seconds: number) => void
 }
 
-function TopicItem({
+const TopicSection = memo(function TopicSection({
   topic,
   participants,
   active,
-  defaultExpanded,
   currentTime,
   onSeek,
-}: ItemProps) {
-  const [open, setOpen] = useState(defaultExpanded)
-  const ref = useRef<HTMLDivElement>(null)
+}: SectionProps) {
+  const ref = useRef<HTMLElement>(null)
 
-  // Auto-scroll the active topic into view.
+  // Keep the topic being played in view, inside the transcript's own scroll
+  // area and without moving the page.
   useEffect(() => {
-    if (active && ref.current) {
-      ref.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const section = ref.current
+    const scroller = section?.closest<HTMLElement>('[data-transcript-scroll]')
+    if (!active || !section || !scroller) return
+    const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    if (top < 0 || top > scroller.clientHeight - 80) {
+      scroller.scrollTo({ top: scroller.scrollTop + top, behavior: 'smooth' })
     }
   }, [active])
 
   const segments: Segment[] = topic.segments ?? []
   const started = topic.timestamp ?? 0
-  const end = started + (topic.duration ?? 0)
-  const inWindow = currentTime >= started && currentTime < end
 
-  const highlight = active || inWindow
+  // The segment being spoken: the last one that has started.
+  let speaking = -1
+  if (currentTime !== null) {
+    segments.forEach((segment, i) => {
+      if (segment.start <= currentTime) speaking = i
+    })
+  }
+
   return (
-    <div
-      ref={ref}
-      data-active={highlight ? 'true' : undefined}
-      className="border-b border-border bg-transparent"
-    >
+    <section ref={ref}>
       <button
-        onClick={() => {
-          onSeek(started)
-          setOpen((v) => !v)
-        }}
-        className={cn(
-          'w-full flex items-center gap-3 px-5 py-3.5 border-none cursor-pointer text-left font-sans text-fg transition-[background] duration-[var(--dur-fast)] ease-[var(--ease-default)]',
-          highlight ? 'bg-accent' : 'bg-muted',
-          open ? 'border-b border-border' : '',
-        )}
+        onClick={() => onSeek(started)}
+        title={topic.summary?.trim() || 'Play from this topic'}
+        className="group w-full flex items-center gap-2.5 px-5 pt-4 pb-2 border-none bg-transparent cursor-pointer text-left"
       >
+        <span className="font-mono text-[11px] text-fg-muted min-w-[44px]">
+          {fmtTimestamp(started)}
+        </span>
         <span
           className={cn(
-            'transition-transform duration-[var(--dur-fast)] text-fg-muted inline-flex',
-            open ? 'rotate-90' : 'rotate-0',
+            'min-w-0 truncate font-sans text-[11px] font-semibold uppercase tracking-[0.04em] group-hover:text-fg',
+            active ? 'text-primary' : 'text-fg-muted',
           )}
         >
-          {I.ChevronRight(14)}
-        </span>
-        <span className="flex-1 min-w-0 font-serif text-[15px] font-semibold tracking-[-0.005em] text-fg whitespace-nowrap overflow-hidden text-ellipsis">
           {topic.title}
         </span>
-        <span className="font-mono text-[11px] text-fg-muted">
-          {fmtTimestamp(started)}
-          {topic.duration && topic.duration > 0 ? ` · ${fmtDur(Math.floor(topic.duration))}` : ''}
-        </span>
+        <span className="flex-1 min-w-4 h-px bg-border" />
+        {topic.duration && topic.duration > 0 ? (
+          <span className="font-mono text-[10.5px] text-fg-muted">
+            {fmtDur(Math.floor(topic.duration))}
+          </span>
+        ) : null}
       </button>
 
-      {open && (
-        <div className="pt-3.5 pr-5 pb-[18px] pl-[46px] font-sans text-[13.5px] leading-[1.55] text-fg bg-card">
-          {topic.summary?.trim() && (
-            <div className="italic text-fg-muted mb-3 pl-2.5 border-l-2 border-border">
-              {topic.summary}
-            </div>
-          )}
-          {segments.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {segments.map((seg, i) => (
-                <TopicSegment
-                  key={i}
-                  segment={seg}
-                  participants={participants}
-                  onSeek={onSeek}
-                />
-              ))}
-            </div>
-          ) : topic.transcript?.trim() ? (
-            <div className="whitespace-pre-wrap">{topic.transcript}</div>
-          ) : (
-            <div className="text-fg-muted text-xs">No transcript.</div>
-          )}
-        </div>
-      )}
-    </div>
+      <div className="px-5 font-sans text-[13.5px] leading-[1.55] text-fg">
+        {segments.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {segments.map((seg, i) => (
+              <TopicSegment
+                key={i}
+                segment={seg}
+                participants={participants}
+                speaking={i === speaking}
+                onSeek={onSeek}
+              />
+            ))}
+          </div>
+        ) : topic.transcript?.trim() ? (
+          <div className="whitespace-pre-wrap">{topic.transcript}</div>
+        ) : (
+          <div className="text-fg-muted text-xs">No transcript.</div>
+        )}
+      </div>
+    </section>
   )
-}
+})
 
-function TopicSegment({
+const TopicSegment = memo(function TopicSegment({
   segment,
   participants,
+  speaking,
   onSeek,
 }: {
   segment: Segment
   participants: Participant[]
+  /** Whether playback is on this segment right now. */
+  speaking: boolean
   onSeek: (seconds: number) => void
 }) {
   const name = speakerNameFor(segment.speaker, participants)
@@ -159,7 +161,10 @@ function TopicSegment({
       <button
         onClick={() => onSeek(segment.start)}
         title="Seek to this moment"
-        className="font-mono text-[11px] text-fg-muted bg-transparent border-none cursor-pointer p-0 min-w-[44px] text-left"
+        className={cn(
+          'font-mono text-[11px] bg-transparent border-none cursor-pointer p-0 min-w-[44px] text-left',
+          speaking ? 'text-primary font-semibold' : 'text-fg-muted',
+        )}
       >
         {fmtTimestamp(segment.start)}
       </button>
@@ -179,27 +184,11 @@ function TopicSegment({
       </div>
     </div>
   )
-}
+})
 
 function speakerNameFor(speaker: number, participants: Participant[]): string {
   const found = participants.find((p) => p.speaker === speaker)
   return found?.name?.trim() || `Speaker ${speaker}`
-}
-
-// Evenly distribute N speakers along an orange→green hue arc (passing
-// through yellow/olive). The lightness alternates between two steps so
-// adjacent speakers stay distinguishable even at high counts (20+ speakers):
-// in a ~110° arc with 30 entries each hue step is ~3.5°, which is hard to
-// read on its own — pairing it with a lightness flip effectively doubles the
-// perceptual separation without breaking the tonal family.
-function speakerColor(speaker: number, total: number): string {
-  const count = Math.max(total, 1)
-  const arcStart = 20 // orange
-  const arcEnd = 130 // green
-  const t = count === 1 ? 0.5 : (speaker % count) / (count - 1)
-  const hue = arcStart + t * (arcEnd - arcStart)
-  const lightness = speaker % 2 === 0 ? 40 : 48
-  return `hsl(${Math.round(hue)} 55% ${lightness}%)`
 }
 
 function fmtTimestamp(seconds: number | null | undefined): string {

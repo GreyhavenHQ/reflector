@@ -1,6 +1,7 @@
 """User table for storing user information."""
 
 from datetime import datetime, timezone
+from typing import Iterable
 
 import sqlalchemy
 from pydantic import BaseModel, Field
@@ -38,6 +39,19 @@ class UserController:
         query = users.select().where(users.c.id == user_id)
         result = await get_database().fetch_one(query)
         return User(**result) if result else None
+
+    @staticmethod
+    async def get_emails_by_ids(user_ids: Iterable[str]) -> dict[str, str]:
+        """Email of each of the given users, keyed by user id.
+
+        Ids that match no user are left out.
+        """
+        ids = set(user_ids)
+        if not ids:
+            return {}
+        query = sqlalchemy.select(users.c.id, users.c.email).where(users.c.id.in_(ids))
+        results = await get_database().fetch_all(query)
+        return {result["id"]: result["email"] for result in results}
 
     @staticmethod
     async def get_by_authentik_uid(authentik_uid: NonEmptyString) -> User | None:

@@ -27,9 +27,6 @@ type Options = {
 
 export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
   const queryClient = useQueryClient()
-  const socketRef = useRef<WebSocket | null>(null)
-  const retryRef = useRef(0)
-  const aliveRef = useRef(true)
   const onLiveRef = useRef(opts.onLiveText)
   const enabled = opts.enabled ?? true
 
@@ -39,14 +36,20 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
 
   useEffect(() => {
     if (!id || !enabled) return
-    aliveRef.current = true
+    // All of this belongs to one run of the effect. Kept in a shared ref, a
+    // run that was cancelled while it waited for a token would see the next
+    // run's "alive" and open a second socket.
+    let alive = true
+    let socket: WebSocket | null = null
+    let retries = 0
+    let reconnectTimer: number | undefined
 
     const connect = async () => {
-      if (!aliveRef.current) return
+      if (!alive) return
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const url = `${proto}//${window.location.host}/v1/transcripts/${id}/events`
       const token = await getFreshAccessToken()
-      if (!aliveRef.current) return
+      if (!alive) return
       const subprotocols: string[] = ['bearer']
       if (token) subprotocols.push(token)
       let ws: WebSocket
@@ -56,10 +59,10 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
         console.error('WS construct failed', err)
         return
       }
-      socketRef.current = ws
+      socket = ws
 
       ws.onopen = () => {
-        retryRef.current = 0
+        retries = 0
       }
 
       ws.onmessage = (ev) => {
@@ -78,12 +81,12 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
       }
 
       ws.onclose = () => {
-        socketRef.current = null
-        if (!aliveRef.current) return
-        if (retryRef.current >= MAX_RETRIES) return
-        const delay = getReconnectDelayMs(retryRef.current)
-        retryRef.current += 1
-        setTimeout(() => void connect(), delay)
+        if (socket === ws) socket = null
+        if (!alive) return
+        if (retries >= MAX_RETRIES) return
+        const delay = getReconnectDelayMs(retries)
+        retries += 1
+        reconnectTimer = window.setTimeout(() => void connect(), delay)
       }
     }
 
@@ -91,7 +94,9 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
       switch (event) {
         case 'STATUS': {
           const next = (data as { value?: Transcript['status'] })?.value
-          if (next) {
+          // A status we already show changes nothing: do not fetch it all again.
+          const known = queryClient.getQueryData<Transcript>(transcriptKey(id))
+          if (next && next !== known?.status) {
             queryClient.setQueryData<Transcript | undefined>(
               transcriptKey(id),
               (prev) => (prev ? { ...prev, status: next } : prev),
@@ -150,6 +155,11 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
           return
         }
         case 'TOPIC': {
+          // On connect the server replays the topic events it has stored. For
+          // a finished transcript the fetched topics are already the truth,
+          // and refetching them once per replayed event is wasted work.
+          const status = queryClient.getQueryData<Transcript>(transcriptKey(id))?.status
+          if (status === 'ended' || status === 'error') return
           const topic = data as Topic
           queryClient.setQueryData<Topic[] | undefined>(
             topicsKey(id),
@@ -184,10 +194,11 @@ export function useTranscriptWs(id: string | undefined, opts: Options = {}) {
     void connect()
 
     return () => {
-      aliveRef.current = false
-      const ws = socketRef.current
-      socketRef.current = null
-      if (ws && ws.readyState === WebSocket.OPEN) ws.close()
+      alive = false
+      window.clearTimeout(reconnectTimer)
+      // Also when it is still connecting, or it would stay open for good.
+      socket?.close()
+      socket = null
     }
   }, [id, queryClient, enabled])
 }

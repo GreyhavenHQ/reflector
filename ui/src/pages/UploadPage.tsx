@@ -124,7 +124,6 @@ export function UploadPage() {
   return (
     <AppShell
       title="Upload recording"
-      crumb={['browse', 'upload']}
       sidebar={
         <AppSidebar
           filter={sidebarFilter}

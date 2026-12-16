@@ -5,7 +5,6 @@ import { SettingsSidebar } from './SettingsSidebar'
 
 type Props = {
   title: string
-  crumb: string[]
   children: ReactNode
 }
 
@@ -15,14 +14,13 @@ type Props = {
  * keeping the main-nav (Transcripts/Rooms), the New Recording affordance,
  * and the UserChip consistent across the app.
  */
-export function SettingsShell({ title, crumb, children }: Props) {
+export function SettingsShell({ title, children }: Props) {
   const [collapsed, setCollapsed] = useState(false)
   const [newOpen, setNewOpen] = useState(false)
 
   return (
     <AppShell
       title={title}
-      crumb={crumb}
       sidebar={
         <SettingsSidebar
           collapsed={collapsed}

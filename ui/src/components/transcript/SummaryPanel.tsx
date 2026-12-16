@@ -82,7 +82,8 @@ export function SummaryPanel({
 
   if (summary?.trim()) {
     return (
-      <div className="font-sans text-[13.5px]">
+      // The first heading starts at the top of the card, not a gap below it.
+      <div className="font-sans text-[13.5px] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
         <Markdown source={summary} />
       </div>
     )
