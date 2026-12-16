@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/GreyhavenHQ/reflector/compare/v1.0.1...v1.1.0) (2026-12-16)
+
+
+### Features
+
+* new UI feedback round (rooms, transcript view, logout, list speed) ([#998](https://github.com/GreyhavenHQ/reflector/issues/998)) ([833649a](https://github.com/GreyhavenHQ/reflector/commit/833649aabdb33734393d3a9ad6945b1797a07863))
+
+
+### Bug Fixes
+
+* token sessions ([#997](https://github.com/GreyhavenHQ/reflector/issues/997)) ([c39c544](https://github.com/GreyhavenHQ/reflector/commit/c39c544e7352f3d2d5ed59f0937614f2a915516a))
+
 ## [1.0.1](https://github.com/GreyhavenHQ/reflector/compare/v1.0.0...v1.0.1) (2026-12-04)
 
 
