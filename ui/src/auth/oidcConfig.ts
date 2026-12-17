@@ -27,7 +27,10 @@ export function getOidcUserManager(): UserManager | null {
     redirect_uri: appUrl('auth/callback'),
     scope: env.oidcScope,
     response_type: 'code',
-    loadUserInfo: true,
+    // The app reads who is signed in from /v1/me. Asking the provider as well
+    // adds a second request to every renewal, and a renewal whose second
+    // request fails throws away the refresh token it just received.
+    loadUserInfo: false,
     // Renewal is done by oidcSession, with the refresh token, right before a
     // request needs it. The library's own timer would run in every tab at the
     // same moment, and its fallback (a hidden frame) is refused by identity

@@ -5,6 +5,57 @@ import { ErrorResponse, type User, type UserManager } from 'oidc-client-ts'
 const RENEW_MARGIN_SECONDS = 60
 const RENEW_LOCK = 'reflector-oidc-renew'
 const USER_KEY_PREFIX = 'oidc.user:'
+// Pauses before trying a failed renewal again. They are short on purpose: the
+// identity provider may have replaced the refresh token already, with the
+// answer lost on the way, and it accepts the old one again only briefly.
+const RENEW_RETRY_DELAYS_MS = [1000, 3000]
+const RENEW_TIMEOUT_SECONDS = 10
+// Answers that say the provider is having trouble, not that the session is over.
+const PROVIDER_TROUBLE = new Set(['server_error', 'temporarily_unavailable'])
+
+// Why the last renewal failed and why the last session ended, kept to find
+// out afterwards what signed someone out. No token is written here.
+export const LAST_RENEW_ERROR_KEY = 'reflector.auth.last_renew_error'
+export const LAST_SESSION_END_KEY = 'reflector.auth.last_session_end'
+
+function note(key: string, reason: string) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), reason }))
+  } catch {
+    // Storage full or blocked. The note is only a debugging aid.
+  }
+}
+
+function describe(error: unknown): string {
+  if (error instanceof ErrorResponse) {
+    return [error.error, error.error_description].filter(Boolean).join(': ')
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Whether the identity provider said the session cannot be renewed any more. */
+function sessionRefused(error: unknown): boolean {
+  return error instanceof ErrorResponse && !PROVIDER_TROUBLE.has(error.error ?? '')
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Renews the session, trying again when the attempt failed for a reason that
+ * may pass: no network, a timeout, the provider being down.
+ */
+async function signinSilentWithRetry(userManager: UserManager): Promise<User | null> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await userManager.signinSilent({
+        silentRequestTimeoutInSeconds: RENEW_TIMEOUT_SECONDS,
+      })
+    } catch (error) {
+      if (sessionRefused(error) || attempt >= RENEW_RETRY_DELAYS_MS.length) throw error
+      await sleep(RENEW_RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
 
 function secondsLeft(user: User): number {
   return user.expires_at === undefined
@@ -46,17 +97,20 @@ export function createFreshTokenProvider(
         const latest = await userManager.getUser(true)
         if (!latest) return null
         if (secondsLeft(latest) > RENEW_MARGIN_SECONDS) return latest
-        return userManager.signinSilent()
+        return signinSilentWithRetry(userManager)
       })
       return user?.access_token ?? null
     } catch (error) {
-      if (error instanceof ErrorResponse) {
+      if (sessionRefused(error)) {
         // The identity provider refused the refresh token: the session is
         // over. Forget it so the app shows the sign-in page.
+        note(LAST_SESSION_END_KEY, `renewal refused: ${describe(error)}`)
         await userManager.removeUser()
         return null
       }
       // Offline, timeout: may pass. Keep the session and let the request try.
+      note(LAST_RENEW_ERROR_KEY, describe(error))
+      console.warn('Session renewal failed, the session is kept', error)
       return stale.access_token
     }
   }
