@@ -13,10 +13,32 @@ const RENEW_TIMEOUT_SECONDS = 10
 // Answers that say the provider is having trouble, not that the session is over.
 const PROVIDER_TROUBLE = new Set(['server_error', 'temporarily_unavailable'])
 
-// Why the last renewal failed and why the last session ended, kept to find
-// out afterwards what signed someone out. No token is written here.
-export const LAST_RENEW_ERROR_KEY = 'reflector.auth.last_renew_error'
+// Kept to find out afterwards what went wrong with a session: why the last
+// one ended, and the latest renewals that failed. No token is written here.
 export const LAST_SESSION_END_KEY = 'reflector.auth.last_session_end'
+export const RENEW_FAILURES_KEY = 'reflector.auth.renew_failures'
+const RENEW_FAILURES_KEPT = 30
+const PROBE_TIMEOUT_MS = 8000
+
+// True while the last renewal failed for a reason that may pass, such as the
+// identity provider being unreachable. The session still exists; it just
+// cannot be used until a renewal gets through.
+let renewalStalled = false
+
+export function isRenewalStalled(): boolean {
+  return renewalStalled
+}
+
+/**
+ * The server refused a request, but only because the token ran out and could
+ * not be renewed for now. Not the same as being signed out.
+ */
+export class SessionUnverifiedError extends Error {
+  constructor() {
+    super('The sign-in service cannot be reached')
+    this.name = 'SessionUnverifiedError'
+  }
+}
 
 function note(key: string, reason: string) {
   try {
@@ -31,6 +53,56 @@ function describe(error: unknown): string {
     return [error.error, error.error_description].filter(Boolean).join(': ')
   }
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Whether a plain request to `url` gets an answer, whatever the answer is. */
+async function answers(url: string): Promise<string> {
+  const started = performance.now()
+  try {
+    // no-cors: another site's answer cannot be read, but the request only
+    // succeeds when the server was reached, which is the question here.
+    const response = await fetch(url, {
+      mode: 'no-cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    })
+    const answer = response.type === 'opaque' ? 'reached' : String(response.status)
+    return `${answer} in ${Math.round(performance.now() - started)}ms`
+  } catch (error) {
+    return `failed: ${describe(error)}`
+  }
+}
+
+/**
+ * Notes a renewal that failed without an answer from the identity provider,
+ * together with what could be reached at that moment: this app's own server,
+ * and the provider with a different request. Tells a browser without network
+ * from a provider that is down from a refusal of the renewal request alone.
+ */
+async function recordRenewFailure(userManager: UserManager, reason: string) {
+  const entry = {
+    at: new Date().toISOString(),
+    reason,
+    online: navigator.onLine,
+    visible: document.visibilityState,
+  }
+  const [app, provider] = await Promise.all([
+    answers('/v1/config'),
+    answers(userManager.settings.metadataUrl),
+  ])
+  try {
+    const kept = JSON.parse(
+      window.localStorage.getItem(RENEW_FAILURES_KEY) ?? '[]',
+    ) as unknown[]
+    kept.push({ ...entry, app, provider })
+    window.localStorage.setItem(
+      RENEW_FAILURES_KEY,
+      JSON.stringify(kept.slice(-RENEW_FAILURES_KEPT)),
+    )
+  } catch {
+    // Storage full or blocked. The note is only a debugging aid.
+  }
 }
 
 /** Whether the identity provider said the session cannot be renewed any more. */
@@ -99,9 +171,11 @@ export function createFreshTokenProvider(
         if (secondsLeft(latest) > RENEW_MARGIN_SECONDS) return latest
         return signinSilentWithRetry(userManager)
       })
+      renewalStalled = false
       return user?.access_token ?? null
     } catch (error) {
       if (sessionRefused(error)) {
+        renewalStalled = false
         // The identity provider refused the refresh token: the session is
         // over. Forget it so the app shows the sign-in page.
         note(LAST_SESSION_END_KEY, `renewal refused: ${describe(error)}`)
@@ -109,7 +183,8 @@ export function createFreshTokenProvider(
         return null
       }
       // Offline, timeout: may pass. Keep the session and let the request try.
-      note(LAST_RENEW_ERROR_KEY, describe(error))
+      renewalStalled = true
+      void recordRenewFailure(userManager, describe(error))
       console.warn('Session renewal failed, the session is kept', error)
       return stale.access_token
     }
@@ -119,6 +194,8 @@ export function createFreshTokenProvider(
     const user = await userManager.getUser()
     if (!user) return null
     if (secondsLeft(user) > RENEW_MARGIN_SECONDS || !user.refresh_token) {
+      // Valid again, for instance renewed by another tab.
+      renewalStalled = false
       return user.access_token
     }
     inFlight ??= renew(user).finally(() => {
