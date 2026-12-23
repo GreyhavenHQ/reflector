@@ -14,6 +14,10 @@ import {
 import { AuthContext, type AuthContextValue, type AuthUser } from './AuthContext'
 import { useServerConfig } from '@/hooks/useServerConfig'
 import { getOidcUserManager, onSigninCallback } from './oidcConfig'
+import { isRenewalStalled, SessionUnverifiedError } from './oidcSession'
+
+// How often to ask again while the sign-in service cannot be reached.
+const UNVERIFIED_RETRY_MS = 15_000
 
 // `identityKey` names who is signed in. It must stay the same when only the
 // access token is renewed: a new key drops the cached user, which reports
@@ -25,12 +29,19 @@ function useMeQuery(identityKey: string | null | undefined) {
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/v1/me')
       if (error || !response.ok) {
-        if (response.status === 401) return null
+        if (response.status === 401) {
+          // The token ran out and the identity provider could not be reached
+          // to renew it. The session is not over, so this is not "signed out".
+          if (isRenewalStalled()) throw new SessionUnverifiedError()
+          return null
+        }
         throw Object.assign(new Error('me request failed'), { status: response.status })
       }
       return (data ?? null) as AuthUser
     },
     staleTime: 60_000,
+    refetchInterval: (query) =>
+      query.state.error instanceof SessionUnverifiedError ? UNVERIFIED_RETRY_MS : false,
   })
 }
 
