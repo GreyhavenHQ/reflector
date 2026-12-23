@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/GreyhavenHQ/reflector/compare/v1.1.0...v1.1.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep the new UI session when a token renewal is interrupted ([#999](https://github.com/GreyhavenHQ/reflector/issues/999)) ([c71f119](https://github.com/GreyhavenHQ/reflector/commit/c71f1190c01a4f071ed567fd54f262c5f0575878))
+* stay signed in when the sign-in server cannot be reached ([#1001](https://github.com/GreyhavenHQ/reflector/issues/1001)) ([5a9f3a2](https://github.com/GreyhavenHQ/reflector/commit/5a9f3a29ee7815e5ad10f10386a0bc29f2c3fe5f))
+
 ## [1.1.0](https://github.com/GreyhavenHQ/reflector/compare/v1.0.1...v1.1.0) (2026-12-16)
 
 
